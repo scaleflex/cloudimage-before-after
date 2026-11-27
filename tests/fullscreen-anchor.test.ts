@@ -160,10 +160,10 @@ describe('divider keeps its photo point across fullscreen', () => {
   });
 
   it('re-captures the photo point after a regular (non-fullscreen) resize', async () => {
-    let roCallback: ResizeObserverCallback | null = null;
+    const roCallbacks: ResizeObserverCallback[] = [];
     const OriginalRO = globalThis.ResizeObserver;
     globalThis.ResizeObserver = class {
-      constructor(cb: ResizeObserverCallback) { roCallback = cb; }
+      constructor(cb: ResizeObserverCallback) { roCallbacks.push(cb); }
       observe() {}
       unobserve() {}
       disconnect() {}
@@ -182,7 +182,7 @@ describe('divider keeps its photo point across fullscreen', () => {
         const w = (529 * 800) / 600;
         return (0.25 * 470 + (w - 470) / 2) / w;
       })();
-      roCallback!([], {} as ResizeObserver);
+      roCallbacks.forEach((cb) => cb([], {} as ResizeObserver));
       await new Promise((r) => setTimeout(r, 200));
 
       await switchFullscreen(true);

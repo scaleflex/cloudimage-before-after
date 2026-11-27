@@ -653,7 +653,8 @@ While a zoom transition runs, the clip-path boundary is recomputed every animati
 - **Max zoom:** 4 (default) — configurable via `zoomMax`
 - **Pan boundaries:** The images cannot be panned beyond their edges
 - **Smooth transitions:** Zoom level changes animate with `transition: transform 300ms ease`
-- **Resize:** When the container resizes while zoomed (e.g. entering/exiting fullscreen), the pan offset is scaled by the size ratio and re-clamped, so the same part of the image stays in view
+- **Resize:** When the photo area resizes while zoomed (e.g. entering/exiting fullscreen), the pan offset is scaled by the size ratio and re-clamped, so the same part of the image stays in view
+- **Zoom works in the photo's own box:** in fullscreen the viewport is sized to the photo (`width: min(100%, 100vh × ratio)`, where `--ci-before-after-ratio` is the photo's natural width / height, set on the viewport once it loads) and centred, so it can be narrower or shorter than the container (portrait photos on a landscape screen, wide photos, portrait/mobile screens). Zoom centre (`+`/`-`), wheel/pinch/double-click focal points, pan limits and the clip edge are all computed against the viewport's untransformed box (its size and offset inside the container, measured with sub-pixel precision on resize only), so zoom stays on the photo and never pans into the bars. The clip edge uses the same box with zoom disabled, so the divider and the clip edge match in both orientations
 
 ### 6.4 Interaction Priority During Zoom
 

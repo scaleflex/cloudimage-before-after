@@ -10,6 +10,7 @@ import { createElement, resolveElement } from '../utils/dom';
 import { EventManager } from '../utils/events';
 import { buildCloudimageUrl } from '../utils/cloudimage';
 import { updateClipPath, updateHandlePosition, clampPosition, type ClipZoomInfo } from '../slider/slider';
+import { measureViewportBox, boxFillsContainer, sameBox, type ViewportBox } from '../utils/viewport-box';
 import { createHandle } from '../slider/handle';
 import { SliderGestures } from '../slider/gestures';
 import { ZoomPanController } from '../zoom/zoom-pan';
@@ -57,6 +58,8 @@ export class CIBeforeAfterCore implements CIBeforeAfterInstance {
   /** Debounced anchor capture: measuring forces layout, so it stays out of drag/pan frames. */
   private anchorCaptureTimer: ReturnType<typeof setTimeout> | null = null;
   private anchorResizeObserver: ResizeObserver | null = null;
+  private viewportBoxObserver: ResizeObserver | null = null;
+  private staticViewportBox: ViewportBox | null = null;
 
   constructor(
     target: HTMLElement | string,
@@ -314,6 +317,8 @@ export class CIBeforeAfterCore implements CIBeforeAfterInstance {
     if (this.anchorRestoreFrame !== null) cancelAnimationFrame(this.anchorRestoreFrame);
     if (this.anchorCaptureTimer) clearTimeout(this.anchorCaptureTimer);
     this.anchorResizeObserver?.disconnect();
+    this.viewportBoxObserver?.disconnect();
+    this.viewportBoxObserver = null;
 
     // SEC-03: Clear container instead of restoring unsanitized HTML
     this.elements.container.innerHTML = '';
@@ -462,6 +467,8 @@ export class CIBeforeAfterCore implements CIBeforeAfterInstance {
     if (this.config.cloudimage) {
       this.initResizeObserver();
     }
+
+    this.observeViewportBox();
   }
 
   private initZoom(): void {
@@ -676,6 +683,8 @@ export class CIBeforeAfterCore implements CIBeforeAfterInstance {
     const { naturalWidth, naturalHeight } = this.elements.beforeImage;
     if (naturalWidth && naturalHeight) {
       this.elements.wrapper.style.aspectRatio = `${naturalWidth} / ${naturalHeight}`;
+      // Fullscreen sizes the viewport to the photo (no bars inside the image), see index.css
+      this.elements.viewport.style.setProperty('--ci-before-after-ratio', String(naturalWidth / naturalHeight));
     }
 
     this.elements.container.classList.remove('ci-before-after-loading');
@@ -683,19 +692,51 @@ export class CIBeforeAfterCore implements CIBeforeAfterInstance {
     safeCall(this.config.onReady);
   }
 
+  /**
+   * Viewport box when zoom is off (ZoomPanController tracks it otherwise).
+   * Fullscreen can letterbox the photo, so the divider (a % of the container)
+   * and the clip (a % of the viewport) need it too. Cached; kept fresh by
+   * observeViewportBox().
+   */
+  private getStaticViewportBox(): ViewportBox {
+    if (!this.staticViewportBox) {
+      this.staticViewportBox = measureViewportBox(this.elements.viewport, this.elements.container);
+    }
+    return this.staticViewportBox;
+  }
+
+  private observeViewportBox(): void {
+    if (typeof ResizeObserver === 'undefined') return;
+    this.viewportBoxObserver = new ResizeObserver(() => {
+      if (this.zoomPan) {
+        this.staticViewportBox = null; // ZoomPanController owns the box; re-measure if zoom is turned off
+        return;
+      }
+      const box = measureViewportBox(this.elements.viewport, this.elements.container);
+      if (this.staticViewportBox && sameBox(box, this.staticViewportBox)) return;
+      this.staticViewportBox = box;
+      this.syncClip();
+    });
+    this.viewportBoxObserver.observe(this.elements.container);
+    this.viewportBoxObserver.observe(this.elements.viewport);
+  }
+
   private getClipZoomInfo(): ClipZoomInfo | undefined {
-    if (!this.zoomPan) return undefined;
     // Rendered (not target) transform, so the clip edge stays on the divider
     // while a zoom transition animates
-    const { zoom, panX, panY } = this.zoomPan.getRenderedTransform();
-    if (zoom <= 1) return undefined;
-    const size = this.zoomPan.getContainerSize();
+    const { zoom, panX, panY } = this.zoomPan?.getRenderedTransform() ?? { zoom: 1, panX: 0, panY: 0 };
+    const box = this.zoomPan?.getViewportBox() ?? this.getStaticViewportBox();
+    if (zoom <= 1 && panX === 0 && panY === 0 && boxFillsContainer(box)) return undefined;
     return {
       level: zoom,
       panX,
       panY,
-      containerWidth: size.width,
-      containerHeight: size.height,
+      containerWidth: box.containerWidth,
+      containerHeight: box.containerHeight,
+      viewportWidth: box.width,
+      viewportHeight: box.height,
+      viewportX: box.x,
+      viewportY: box.y,
     };
   }
 
@@ -832,6 +873,7 @@ export class CIBeforeAfterCore implements CIBeforeAfterInstance {
     this.zoomControlsEl = null;
     this.zoomPan?.destroy();
     this.zoomPan = null;
+    this.staticViewportBox = null; // re-measured on demand while zoom is off
     this.elements.container.classList.remove('ci-before-after-container--zoom-top-right');
     this.elements.container.classList.remove('ci-before-after-container--zoom-top');
     this.elements.container.classList.remove('ci-before-after-container--zoom-left');

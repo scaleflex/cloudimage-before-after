@@ -99,6 +99,11 @@
 
 .ci-before-after-container--fullscreen .ci-before-after-viewport {
   height: auto;
+  flex: none;
+  /* Exactly the photo's box: a portrait photo on a landscape screen gets the
+     bars around the viewport, not inside the image, so zoom/pan stay on the photo.
+     --ci-before-after-ratio (natural width / height) is set once the image loads. */
+  width: min(100%, calc(100vh * var(--ci-before-after-ratio, 1000)));
 }
 
 .ci-before-after-container--fullscreen .ci-before-after-wrapper {

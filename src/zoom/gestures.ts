@@ -36,8 +36,8 @@ export class ZoomGestures {
     // Double-click to toggle zoom (not on handle)
     this.events.on(this.container, 'dblclick', (e: MouseEvent) => {
       if (this.handle.contains(e.target as Node) || isControlTarget(e, this.container)) return;
-      const rect = this.container.getBoundingClientRect();
-      this.zoomPan.toggleZoom(e.clientX - rect.left, e.clientY - rect.top);
+      const p = this.zoomPan.toLocal(e.clientX, e.clientY);
+      this.zoomPan.toggleZoom(p.x, p.y);
     });
 
     // Pan via mouse drag (only when zoomed, not on handle)
@@ -70,20 +70,14 @@ export class ZoomGestures {
         e.preventDefault();
         this.initialPinchZoom = this.zoomPan.getZoom();
         const ge = e as GestureEvent & { clientX: number; clientY: number };
-        const rect = this.container.getBoundingClientRect();
-        gestureCenterX = ge.clientX - rect.left;
-        gestureCenterY = ge.clientY - rect.top;
+        ({ x: gestureCenterX, y: gestureCenterY } = this.zoomPan.toLocal(ge.clientX, ge.clientY));
       });
 
       this.events.onNonPassive(this.container, 'gesturechange' as keyof HTMLElementEventMap, (e: Event) => {
         e.preventDefault();
         const ge = e as GestureEvent & { clientX: number; clientY: number };
-        const rect = this.container.getBoundingClientRect();
-        this.zoomPan.setZoom(
-          this.initialPinchZoom * ge.scale,
-          ge.clientX - rect.left,
-          ge.clientY - rect.top,
-        );
+        const p = this.zoomPan.toLocal(ge.clientX, ge.clientY);
+        this.zoomPan.setZoom(this.initialPinchZoom * ge.scale, p.x, p.y);
       });
     }
   }
@@ -167,9 +161,10 @@ export class ZoomGestures {
     if (this.initialPinchDistance === 0) this.initialPinchDistance = 1;
     this.initialPinchZoom = this.zoomPan.getZoom();
 
-    const rect = this.container.getBoundingClientRect();
-    const centerX = (t1.clientX + t2.clientX) / 2 - rect.left;
-    const centerY = (t1.clientY + t2.clientY) / 2 - rect.top;
+    const { x: centerX, y: centerY } = this.zoomPan.toLocal(
+      (t1.clientX + t2.clientX) / 2,
+      (t1.clientY + t2.clientY) / 2,
+    );
 
     const onTouchMove = (e: TouchEvent) => {
       if (e.touches.length !== 2) return;

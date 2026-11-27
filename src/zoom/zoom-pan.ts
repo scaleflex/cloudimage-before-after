@@ -1,4 +1,7 @@
 import type { ResolvedConfig } from '../core/types';
+import { measureViewportBox, sameBox, type ViewportBox } from '../utils/viewport-box';
+
+export type { ViewportBox } from '../utils/viewport-box';
 
 const TRANSITION_MS = 300;
 
@@ -6,8 +9,7 @@ export class ZoomPanController {
   private zoomLevel = 1;
   private panX = 0;
   private panY = 0;
-  private containerWidth = 0;
-  private containerHeight = 0;
+  private box: ViewportBox = { width: 0, height: 0, x: 0, y: 0, containerWidth: 0, containerHeight: 0 };
   private transitioning = false;
   private transitionEndCleanup: (() => void) | null = null;
   private resizeObserver: ResizeObserver | null = null;
@@ -31,19 +33,35 @@ export class ZoomPanController {
   ) {
     this.onTransformChange = onTransformChange;
     this.onTransformFrame = onTransformFrame;
-    this.updateContainerSize();
+    this.box = this.measureBox();
     this.observeResize();
   }
 
   private observeResize(): void {
     if (typeof ResizeObserver === 'undefined') return;
-    this.resizeObserver = new ResizeObserver((entries) => {
-      for (const entry of entries) {
-        const { width, height } = entry.contentRect;
-        this.handleResize(width, height);
-      }
-    });
+    // The container size and the viewport size/offset change independently
+    // (e.g. the photo loading, or fullscreen centring a shorter viewport)
+    this.resizeObserver = new ResizeObserver(() => this.handleResize(this.measureBox()));
     this.resizeObserver.observe(this.container);
+    this.resizeObserver.observe(this.viewport);
+  }
+
+  /** Layout reads — only on resize, never per frame. */
+  private measureBox(): ViewportBox {
+    return measureViewportBox(this.viewport, this.container, this.getRenderedTransform());
+  }
+
+  /** Client (viewport-of-the-page) coordinates → viewport-local, untransformed coordinates. */
+  toLocal(clientX: number, clientY: number): { x: number; y: number } {
+    const rect = this.container.getBoundingClientRect();
+    return {
+      x: clientX - rect.left - (this.container.clientLeft || 0) - this.box.x,
+      y: clientY - rect.top - (this.container.clientTop || 0) - this.box.y,
+    };
+  }
+
+  getViewportBox(): ViewportBox {
+    return this.box;
   }
 
   /**
@@ -52,17 +70,21 @@ export class ZoomPanController {
    * re-clamped and re-applied. Without this the old offset can push the image
    * out of the smaller container, or off-center in the larger one.
    */
-  private handleResize(width: number, height: number): void {
-    const oldWidth = this.containerWidth;
-    const oldHeight = this.containerHeight;
-    this.containerWidth = width;
-    this.containerHeight = height;
+  private handleResize(box: ViewportBox): void {
+    const old = this.box;
+    this.box = box;
 
-    if (width === oldWidth && height === oldHeight) return;
-    if (this.zoomLevel <= 1 && !this.isPanned()) return;
+    if (sameBox(box, old)) return;
+    // Unzoomed, or only the offset / container size changed: the transform stays,
+    // only what the clip edge maps to changes
+    if ((box.width === old.width && box.height === old.height) || (this.zoomLevel <= 1 && !this.isPanned())) {
+      this.onTransformChange?.();
+      return;
+    }
 
-    if (oldWidth > 0) this.panX *= width / oldWidth;
-    if (oldHeight > 0) this.panY *= height / oldHeight;
+    // Pan is in viewport px: scale it with the viewport (the photo), not the container
+    if (old.width > 0) this.panX *= box.width / old.width;
+    if (old.height > 0) this.panY *= box.height / old.height;
     this.clampPan();
     this.applyTransform(false);
   }
@@ -85,10 +107,6 @@ export class ZoomPanController {
     return [a, e, f].every(Number.isFinite) && a > 0 ? { zoom: a, panX: e, panY: f } : target;
   }
 
-  getContainerSize(): { width: number; height: number } {
-    return { width: this.containerWidth, height: this.containerHeight };
-  }
-
   setZoom(level: number, centerX?: number, centerY?: number): void {
     const clamped = Math.max(this.config.zoomMin, Math.min(this.config.zoomMax, level));
     if (clamped === this.zoomLevel) return;
@@ -108,19 +126,11 @@ export class ZoomPanController {
   }
 
   zoomIn(): void {
-    this.setZoom(
-      this.zoomLevel * 1.5,
-      this.containerWidth / 2,
-      this.containerHeight / 2,
-    );
+    this.setZoom(this.zoomLevel * 1.5, this.box.width / 2, this.box.height / 2);
   }
 
   zoomOut(): void {
-    this.setZoom(
-      this.zoomLevel / 1.5,
-      this.containerWidth / 2,
-      this.containerHeight / 2,
-    );
+    this.setZoom(this.zoomLevel / 1.5, this.box.width / 2, this.box.height / 2);
   }
 
   /** Zoom level that resetZoom() returns to. */
@@ -166,9 +176,7 @@ export class ZoomPanController {
 
     e.preventDefault();
 
-    const rect = this.container.getBoundingClientRect();
-    const centerX = e.clientX - rect.left;
-    const centerY = e.clientY - rect.top;
+    const { x: centerX, y: centerY } = this.toLocal(e.clientX, e.clientY);
 
     const delta = e.deltaY > 0 ? 0.9 : 1.1;
     this.setZoom(this.zoomLevel * delta, centerX, centerY);
@@ -195,12 +203,6 @@ export class ZoomPanController {
     this.applyTransform(false);
   }
 
-  private updateContainerSize(): void {
-    const rect = this.container.getBoundingClientRect();
-    this.containerWidth = rect.width;
-    this.containerHeight = rect.height;
-  }
-
   private clampPan(): void {
     if (this.zoomLevel <= 1) {
       this.panX = 0;
@@ -208,8 +210,8 @@ export class ZoomPanController {
       return;
     }
 
-    const maxPanX = this.containerWidth * (this.zoomLevel - 1);
-    const maxPanY = this.containerHeight * (this.zoomLevel - 1);
+    const maxPanX = this.box.width * (this.zoomLevel - 1);
+    const maxPanY = this.box.height * (this.zoomLevel - 1);
 
     this.panX = Math.max(-maxPanX, Math.min(0, this.panX));
     this.panY = Math.max(-maxPanY, Math.min(0, this.panY));
