@@ -1,5 +1,5 @@
 import type { InteractionMode, Orientation } from '../core/types';
-import { EventManager, getPositionPercent } from '../utils/events';
+import { EventManager, getPositionPercent, isControlTarget } from '../utils/events';
 
 export interface SliderGesturesCallbacks {
   onPositionChange: (position: number) => void;
@@ -137,6 +137,8 @@ export class SliderGestures {
 
   private bindHover(): void {
     this.events.on(this.container, 'mousemove', (e: MouseEvent) => {
+      // Reaching for a zoom/fullscreen button must not drag the divider along
+      if (isControlTarget(e, this.container)) return;
       const rect = this.container.getBoundingClientRect();
       const position = getPositionPercent(e, rect, this.orientation);
       this.schedulePositionUpdate(position);
@@ -145,7 +147,7 @@ export class SliderGestures {
 
   private bindClick(): void {
     this.events.on(this.container, 'click', (e: MouseEvent) => {
-      if (this.handle.contains(e.target as Node)) return;
+      if (this.handle.contains(e.target as Node) || isControlTarget(e, this.container)) return;
       const rect = this.container.getBoundingClientRect();
       const position = getPositionPercent(e, rect, this.orientation);
       this.callbacks.onPositionChange(position);

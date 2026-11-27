@@ -389,6 +389,15 @@
   outline-offset: -2px;
 }
 
+.ci-before-after-zoom-controls button[aria-disabled="true"] {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.ci-before-after-zoom-controls button[aria-disabled="true"]:hover {
+  background: transparent;
+}
+
 /* Zoom Controls: Positions */
 .ci-before-after-zoom-controls--top-left { top: 12px; left: 12px; }
 .ci-before-after-zoom-controls--top-center { top: 12px; left: 50%; transform: translateX(-50%); }

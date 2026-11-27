@@ -1,4 +1,4 @@
-import { EventManager } from '../utils/events';
+import { EventManager, isControlTarget } from '../utils/events';
 import type { ZoomPanController } from './zoom-pan';
 
 const PAN_THRESHOLD = 3;
@@ -35,14 +35,14 @@ export class ZoomGestures {
 
     // Double-click to toggle zoom (not on handle)
     this.events.on(this.container, 'dblclick', (e: MouseEvent) => {
-      if (this.handle.contains(e.target as Node)) return;
+      if (this.handle.contains(e.target as Node) || isControlTarget(e, this.container)) return;
       const rect = this.container.getBoundingClientRect();
       this.zoomPan.toggleZoom(e.clientX - rect.left, e.clientY - rect.top);
     });
 
     // Pan via mouse drag (only when zoomed, not on handle)
     this.events.on(this.container, 'mousedown', (e: MouseEvent) => {
-      if (this.handle.contains(e.target as Node)) return;
+      if (this.handle.contains(e.target as Node) || isControlTarget(e, this.container)) return;
       if (this.zoomPan.getZoom() <= 1) return;
       e.preventDefault();
       this.startPan(e.clientX, e.clientY);
@@ -50,7 +50,7 @@ export class ZoomGestures {
 
     // Touch gestures (pinch + pan)
     this.events.on(this.container, 'touchstart', (e: TouchEvent) => {
-      if (this.handle.contains(e.target as Node)) return;
+      if (this.handle.contains(e.target as Node) || isControlTarget(e, this.container)) return;
 
       if (e.touches.length === 2) {
         e.preventDefault();

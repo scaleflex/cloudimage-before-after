@@ -6,12 +6,9 @@ export default defineConfig({
     lib: {
       entry: resolve(__dirname, '../src/index.ts'),
       name: 'CIBeforeAfter',
-      formats: ['es', 'cjs', 'umd'],
-      fileName: (format) => {
-        if (format === 'es') return 'before-after.esm.js';
-        if (format === 'cjs') return 'before-after.cjs.js';
-        return 'before-after.min.js';
-      },
+      // UMD is built separately (config/vite.umd.config.ts) with a class-shaped global
+      formats: ['es', 'cjs'],
+      fileName: (format) => (format === 'es' ? 'before-after.esm.js' : 'before-after.cjs.js'),
     },
     outDir: resolve(__dirname, '../dist'),
     emptyOutDir: false,

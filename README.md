@@ -135,6 +135,7 @@ new CIBeforeAfter(element: HTMLElement | string, config: CIBeforeAfterConfig)
 | `zoomControls` | `boolean` | `true` | Show zoom control buttons |
 | `zoomControlsPosition` | `string` | `'bottom-right'` | Zoom controls position (`top-left`, `top-center`, `top-right`, `bottom-left`, `bottom-center`, `bottom-right`) |
 | `scrollHint` | `boolean` | `true` | Show scroll hint when zoomed |
+| `scrollHintText` | `string` | `'{modifier} + scroll or pinch to zoom'` | Scroll hint text (for translation); `{modifier}` becomes ⌘ on Mac, Ctrl elsewhere; empty string = default |
 | `animate` | `boolean \| AnimateConfig` | `false` | Entrance animation |
 | `animateOnce` | `boolean` | `true` | Animate only on first view |
 | `fullscreenButton` | `boolean` | `true` | Show fullscreen button |
@@ -154,6 +155,7 @@ new CIBeforeAfter(element: HTMLElement | string, config: CIBeforeAfterConfig)
 | `duration` | `number` | `800` | Duration in ms |
 | `delay` | `number` | `0` | Delay before start in ms |
 | `easing` | `string` | `'ease-out'` | CSS easing function |
+| `from` | `number` | `0` | Start position (0–100) the handle animates from to `initialPosition`, e.g. `100` to reveal from the right/bottom edge |
 
 ### Instance Methods
 

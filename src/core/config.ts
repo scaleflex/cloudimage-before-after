@@ -38,12 +38,14 @@ const DEFAULTS: Omit<ResolvedConfig, 'beforeSrc' | 'afterSrc'> = {
   animateDuration: 800,
   animateDelay: 0,
   animateEasing: 'ease-out',
+  animateFrom: 0,
   animateOnce: true,
   fullscreenButton: true,
   lazyLoad: true,
   zoomControls: true,
   zoomControlsPosition: 'bottom-right',
   scrollHint: true,
+  scrollHintText: '{modifier} + scroll or pinch to zoom',
   keyboardStep: 1,
   keyboardLargeStep: 10,
 };
@@ -66,6 +68,7 @@ export function resolveConfig(config: CIBeforeAfterConfig): ResolvedConfig {
   let animateDuration = 800;
   let animateDelay = 0;
   let animateEasing = 'ease-out';
+  let animateFrom = DEFAULTS.animateFrom;
 
   if (animate === true) {
     animateEnabled = true;
@@ -74,6 +77,9 @@ export function resolveConfig(config: CIBeforeAfterConfig): ResolvedConfig {
     animateDuration = Math.max(0, animate.duration ?? 800);
     animateDelay = Math.max(0, animate.delay ?? 0);
     animateEasing = animate.easing ?? 'ease-out';
+    if (animate.from !== undefined && Number.isFinite(animate.from)) {
+      animateFrom = clampPosition(animate.from);
+    }
   }
 
   const zoom = config.zoom ?? DEFAULTS.zoom;
@@ -99,12 +105,14 @@ export function resolveConfig(config: CIBeforeAfterConfig): ResolvedConfig {
     animateDuration,
     animateDelay,
     animateEasing,
+    animateFrom,
     animateOnce: config.animateOnce ?? DEFAULTS.animateOnce,
     fullscreenButton: config.fullscreenButton ?? DEFAULTS.fullscreenButton,
     lazyLoad: config.lazyLoad ?? DEFAULTS.lazyLoad,
     zoomControls: config.zoomControls ?? (zoom ? DEFAULTS.zoomControls : false),
     zoomControlsPosition: validateEnumWithDefault(config.zoomControlsPosition, VALID_ZOOM_POSITIONS, DEFAULTS.zoomControlsPosition, 'zoomControlsPosition'),
     scrollHint: config.scrollHint ?? (zoom ? DEFAULTS.scrollHint : false),
+    scrollHintText: config.scrollHintText || DEFAULTS.scrollHintText,
     keyboardStep: Math.max(0.5, config.keyboardStep ?? DEFAULTS.keyboardStep),
     keyboardLargeStep: Math.max(1, config.keyboardLargeStep ?? DEFAULTS.keyboardLargeStep),
     onSlide: config.onSlide,
@@ -207,12 +215,20 @@ export function parseDataAttributes(el: HTMLElement): CIBeforeAfterConfig {
   const animateDuration = getNum('animate-duration');
   const animateDelay = getNum('animate-delay');
   const animateEasing = get('animate-easing');
+  const animateFrom = getNum('animate-from');
 
-  if (animateDuration !== undefined || animateDelay !== undefined || (animateEasing !== null && animateEasing !== undefined)) {
+  if (animateAttr === false) {
+    // An explicit "false" wins over the timing/start sub-attributes
+    config.animate = false;
+  } else if (
+    animateDuration !== undefined || animateDelay !== undefined || animateFrom !== undefined
+    || (animateEasing !== null && animateEasing !== undefined)
+  ) {
     config.animate = {
       duration: animateDuration,
       delay: animateDelay,
       easing: animateEasing ?? undefined,
+      from: animateFrom,
     };
   } else if (animateAttr !== undefined) {
     config.animate = animateAttr;
@@ -235,6 +251,9 @@ export function parseDataAttributes(el: HTMLElement): CIBeforeAfterConfig {
 
   const scrollHint = getBool('scroll-hint');
   if (scrollHint !== undefined) config.scrollHint = scrollHint;
+
+  const scrollHintText = get('scroll-hint-text');
+  if (scrollHintText) config.scrollHintText = scrollHintText;
 
   const keyboardStep = getNum('keyboard-step');
   if (keyboardStep !== undefined) config.keyboardStep = keyboardStep;

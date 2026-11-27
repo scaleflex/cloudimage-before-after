@@ -30,7 +30,7 @@
     "dev": "vite --config config/vite.demo.config.ts",
     "dev:react": "vite --config config/vite.react-demo.config.ts",
     "build": "npm run build:bundle && npm run build:react && npm run typecheck:emit",
-    "build:bundle": "vite build --config config/vite.config.ts",
+    "build:bundle": "vite build --config config/vite.config.ts && vite build --config config/vite.umd.config.ts",
     "build:react": "vite build --config config/vite.react.config.ts",
     "build:demo": "vite build --config config/vite.demo.config.ts",
     "typecheck": "tsc --noEmit",

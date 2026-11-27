@@ -652,16 +652,20 @@ p code {
 .demo-configurator-code .demo-code-wrap pre { margin-bottom: 0; }
 
 /* Configurator form controls */
+/* Options fill the card height so their bottom lines up with the preview.
+   Spare height goes to the separators equally, and each separator's line stays
+   centred in its gap (16px + 1px + 16px at minimum). */
 #configurator-controls {
   display: flex;
   flex-direction: column;
   flex: 1;
-  justify-content: space-between;
 }
 
-.config-group + .config-group {
-  border-top: 1px solid var(--sf-light-border);
-  padding-top: 12px;
+.config-sep {
+  flex: 1 0 33px;
+  margin: 0;
+  border: 0;
+  background: linear-gradient(var(--sf-light-border), var(--sf-light-border)) center / 100% 1px no-repeat;
 }
 
 .config-group-title {
@@ -676,10 +680,15 @@ p code {
 .config-group-fields {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 4px 16px;
+  gap: 12px 16px;
 }
 
-.control-group { margin-bottom: 8px; }
+.control-group { margin-bottom: 0; }
+
+/* Features: a toggle with its own setting underneath (label + control),
+   in the same two-column grid as the other groups */
+.feature { display: flex; flex-direction: column; gap: 8px; }
+.feature--full { grid-column: 1 / -1; }
 
 .control-group--disabled { opacity: 0.4; pointer-events: none; }
 
@@ -711,9 +720,111 @@ p code {
 .control-group select:hover { border-color: #9ca3af; }
 .control-group select:focus { outline: none; border-color: var(--sf-primary); box-shadow: 0 0 0 3px rgba(21, 91, 205, 0.1); }
 
+.control-group > label:not(.toggle) { margin-bottom: 4px; }
+
+/* Range: thin track with blue fill + 16px thumb (matches the animation range).
+   29px tall like a select, so it centres on the same line in a row. */
 .control-group input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
   width: 100%;
-  accent-color: var(--sf-primary);
+  height: 29px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.control-group input[type="range"]::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(to right,
+    var(--sf-primary) 0 calc(8px + (100% - 16px) * var(--value, 50) / 100),
+    #e2e8f0 0);
+}
+.control-group input[type="range"]::-moz-range-track { height: 4px; border-radius: 2px; background: #e2e8f0; }
+.control-group input[type="range"]::-moz-range-progress { height: 4px; border-radius: 2px; background: var(--sf-primary); }
+.control-group input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: -6px;
+  border: none;
+  border-radius: 50%;
+  background: var(--sf-primary);
+}
+.control-group input[type="range"]::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border: none;
+  border-radius: 50%;
+  background: var(--sf-primary);
+}
+
+/* Animation range: one track, movable start thumb + read-only end dot (= Initial Position).
+   Custom-drawn so the dot sits exactly under the thumb positions (16px thumb). */
+.anim-range { position: relative; height: 29px; } /* = select height, like the other ranges */
+.anim-range::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 4px;
+  transform: translateY(-50%);
+  border-radius: 2px;
+  background: #e2e8f0;
+}
+.anim-range-fill {
+  position: absolute;
+  top: 50%;
+  height: 4px;
+  left: calc(8px + (100% - 16px) * min(var(--from), var(--to)) / 100);
+  width: calc((100% - 16px) * (max(var(--from), var(--to)) - min(var(--from), var(--to))) / 100);
+  transform: translateY(-50%);
+  background: rgba(21, 91, 205, 0.35);
+  pointer-events: none;
+}
+.anim-range-end {
+  position: absolute;
+  top: 50%;
+  left: calc(8px + (100% - 16px) * var(--to) / 100);
+  width: 12px;
+  height: 12px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: #cbd5e1;
+  pointer-events: none;
+}
+.control-group .anim-range input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 29px;
+  margin: 0;
+  background: transparent;
+}
+.anim-range input[type="range"]::-webkit-slider-runnable-track { height: 16px; background: transparent; }
+.anim-range input[type="range"]::-moz-range-track { height: 16px; background: transparent; }
+.anim-range input[type="range"]::-moz-range-progress { background: transparent; }
+.anim-range input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 0;
+  border: none;
+  border-radius: 50%;
+  background: var(--sf-primary);
+  cursor: pointer;
+}
+.anim-range input[type="range"]::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border: none;
+  border-radius: 50%;
+  background: var(--sf-primary);
+  cursor: pointer;
 }
 
 .control-group input[type="checkbox"],
@@ -1266,4 +1377,29 @@ p code {
   .sfx-list-2col { grid-template-columns: 1fr; }
 }
 
+/* Ranges: no browser focus box; keyboard focus shows a ring around the thumb */
+.control-group input[type="range"]:focus { outline: none; }
+.control-group input[type="range"]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 4px rgba(21, 91, 205, 0.25); }
+.control-group input[type="range"]:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 4px rgba(21, 91, 205, 0.25); }
 
+/* Checkboxes: no black browser focus box; keyboard focus gets a soft ring like selects */
+.control-group input[type="checkbox"]:focus,
+.toggle input[type="checkbox"]:focus { outline: none; }
+.control-group input[type="checkbox"]:focus-visible,
+.toggle input[type="checkbox"]:focus-visible {
+  /* outline, not box-shadow: Safari may not paint box-shadow on a native checkbox */
+  outline: 2px solid rgba(21, 91, 205, 0.6);
+  outline-offset: 2px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}

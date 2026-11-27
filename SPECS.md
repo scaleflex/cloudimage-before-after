@@ -165,6 +165,8 @@ interface CIBeforeAfterConfig {
     delay?: number;
     /** CSS easing function (default: 'ease-out') */
     easing?: string;
+    /** Start position (0-100) the handle animates from (default: 0) */
+    from?: number;
   };
 
   /** Only play entrance animation once — subsequent viewport entries skip it (default: true) */
@@ -184,6 +186,9 @@ interface CIBeforeAfterConfig {
 
   /** Show scroll hint when user scrolls without Ctrl/Cmd over zoomed container (default: true when zoom enabled) */
   scrollHint?: boolean;
+
+  /** Scroll hint text for localization; `{modifier}` becomes ⌘ on Mac and Ctrl elsewhere (default: '{modifier} + scroll or pinch to zoom') */
+  scrollHintText?: string;
 
   /** Step size for keyboard arrow navigation as percentage (default: 1) */
   keyboardStep?: number;
@@ -354,12 +359,14 @@ CIBeforeAfter.autoInit(root?: HTMLElement): CIBeforeAfterInstance[];
 | `data-ci-before-after-animate-duration` | `animate.duration` | `string -> number` |
 | `data-ci-before-after-animate-delay` | `animate.delay` | `string -> number` |
 | `data-ci-before-after-animate-easing` | `animate.easing` | `string` |
+| `data-ci-before-after-animate-from` | `animate.from` | `string -> number` |
 | `data-ci-before-after-animate-once` | `animateOnce` | `'true' \| 'false'` |
 | `data-ci-before-after-fullscreen-button` | `fullscreenButton` | `'true' \| 'false'` |
 | `data-ci-before-after-lazy-load` | `lazyLoad` | `'true' \| 'false'` |
 | `data-ci-before-after-zoom-controls` | `zoomControls` | `'true' \| 'false'` |
 | `data-ci-before-after-zoom-controls-position` | `zoomControlsPosition` | positional string |
 | `data-ci-before-after-scroll-hint` | `scrollHint` | `'true' \| 'false'` |
+| `data-ci-before-after-scroll-hint-text` | `scrollHintText` | `string` |
 | `data-ci-before-after-keyboard-step` | `keyboardStep` | `string -> number` |
 | `data-ci-before-after-keyboard-large-step` | `keyboardLargeStep` | `string -> number` |
 | `data-ci-before-after-ci-token` | `cloudimage.token` | `string` |
@@ -367,6 +374,8 @@ CIBeforeAfter.autoInit(root?: HTMLElement): CIBeforeAfterInstance[];
 | `data-ci-before-after-ci-domain` | `cloudimage.domain` | `string` |
 | `data-ci-before-after-ci-limit-factor` | `cloudimage.limitFactor` | `string -> number` |
 | `data-ci-before-after-ci-params` | `cloudimage.params` | `string` |
+
+> Any of `animate-duration`, `animate-delay`, `animate-easing` or `animate-from` enables the entrance animation, unless `data-ci-before-after-animate="false"` is set explicitly — an explicit `false` always wins.
 
 > **Note:** Callback options (`onSlide`, `onZoom`, `onFullscreenChange`, `onReady`) are only available via the JavaScript API, as functions cannot be expressed as HTML attributes. To attach callbacks to HTML-initialized instances, retrieve the instance from `autoInit()` return value and call methods on it.
 
@@ -597,7 +606,7 @@ Zoom and pan use CSS transforms on the viewport element, identical to the hotspo
 
 ```
 <div class="ci-before-after-container">          <- outer (overflow: hidden)
-  <div class="ci-before-after-viewport">         <- receives transform: scale() translate()
+  <div class="ci-before-after-viewport">         <- receives transform: translate() scale()
     <div class="ci-before-after-wrapper">
       <img class="ci-before-after-before" />      <- base layer
       <div class="ci-before-after-clip">           <- clip-path applied here
@@ -615,11 +624,15 @@ The viewport element receives:
 
 ```css
 .ci-before-after-viewport {
-  transform: scale(var(--zoom)) translate(var(--pan-x), var(--pan-y));
+  transform: translate(var(--pan-x), var(--pan-y)) scale(var(--zoom)); /* pan in screen px */
   transform-origin: 0 0;
   will-change: transform;
 }
 ```
+
+`translate()` comes **before** `scale()` on purpose: browsers animate each transform function linearly, and only `pan + zoom × point` (both linear) keeps the zoom point fixed on every frame of the 300ms transition. With `scale() translate(pan / zoom)` the zoom point drifts mid-transition and slides back.
+
+While a zoom transition runs, the clip-path boundary is recomputed every animation frame from the **rendered** transform (computed `matrix(z, 0, 0, z, x, y)`), so the after-image never sticks out past the divider. If `transitionend` never fires, frame tracking stops after 400ms and falls back to the target values.
 
 **Key behavior:** The handle, labels, zoom controls, and fullscreen button are **outside** the viewport element, so they maintain their position and size during zoom. Only the image content zooms.
 
@@ -629,7 +642,7 @@ The viewport element receives:
 |---|---|
 | **Mouse wheel** | Zoom in/out centered on cursor position (requires Ctrl/Cmd modifier key) |
 | **Pinch gesture** | Zoom in/out centered between two touch points |
-| **Double-click / Double-tap** | Toggle between 1x and 2x zoom (blocked on handle to prevent accidental zoom) |
+| **Double-click / Double-tap** | Toggle between 1x and 2x zoom (blocked on the handle and on the zoom/fullscreen buttons, so rapid clicks on `+` keep zooming in) |
 | **Click-drag (non-handle area)** | Pan when zoomed in (zoom level > 1) |
 | **Zoom controls UI** | `+` and `-` buttons, reset button |
 | **Programmatic** | `instance.setZoom(level)`, `instance.resetZoom()` |
@@ -640,6 +653,7 @@ The viewport element receives:
 - **Max zoom:** 4 (default) — configurable via `zoomMax`
 - **Pan boundaries:** The images cannot be panned beyond their edges
 - **Smooth transitions:** Zoom level changes animate with `transition: transform 300ms ease`
+- **Resize:** When the container resizes while zoomed (e.g. entering/exiting fullscreen), the pan offset is scaled by the size ratio and re-clamped, so the same part of the image stays in view
 
 ### 6.4 Interaction Priority During Zoom
 
@@ -661,7 +675,7 @@ Same implementation as hotspot:
 
 When a user scrolls without the modifier key over a zoom-enabled container, a **scroll hint toast** appears:
 
-- Text: "Ctrl + scroll or pinch to zoom"
+- Text: "Ctrl + scroll or pinch to zoom" (⌘ on Mac); translatable via `scrollHintText`, e.g. `scrollHintText: '{modifier} + molette pour zoomer'` (`{modifier}` becomes ⌘ on Mac and Ctrl elsewhere; an empty string falls back to the default)
 - Auto-hides after 1.5 seconds
 - `aria-hidden="true"`
 - Disable with `scrollHint: false`
@@ -674,12 +688,17 @@ Buttons: zoom in (`+`), zoom out (`-`), reset (`R`). Styled via `--ci-before-aft
 
 When zoom controls are positioned at `top-right`, the fullscreen button is automatically offset to avoid overlap.
 
+Buttons that would do nothing get `aria-disabled="true"` (dimmed, clicks ignored): `+` at `zoomMax`, `-` at `zoomMin`, reset when already at the reset level with no pan offset. `aria-disabled` is used instead of `disabled` so keyboard focus is not lost when a limit is reached.
+
+Clicks on the zoom and fullscreen buttons never reach the container gestures (double-click zoom, click-mode slide, pan), and hover mode does not move the divider while the pointer is over them.
+
 ### 6.7 Fullscreen Mode
 
 When `fullscreenButton` is enabled (default: `true`), a toggle button appears at the top-right corner of the container. It uses the browser's Fullscreen API with webkit prefixed fallbacks for Safari.
 
 - **Enter fullscreen:** Container expands to fill the viewport with a black background; images use `object-fit: contain` and `max-height: 100vh`
 - **Exit fullscreen:** Returns to normal layout
+- **Divider stays on the same photo point:** fullscreen switches `object-fit` (`cover` → `contain`) and resizes the container, so the same percentage would land on a different part of the photo. The slider remembers which photo point is under the divider and puts the divider back on it after each switch (works with zoom, both orientations and any `object-fit`/`object-position`). This is a layout change, not a user slide: **`onSlide` is not fired**; `getPosition()` returns the new percentage. A drag started during the switch wins over the restore
 - **Icons:** Lucide `Maximize2` (enter) / `Minimize2` (exit) SVG icons
 - **ARIA:** `aria-label="Enter fullscreen"` / `"Exit fullscreen"`, `aria-pressed` tracks state
 - **Programmatic:** `instance.enterFullscreen()`, `instance.exitFullscreen()`, `instance.isFullscreen()`
@@ -774,13 +793,14 @@ interface CIBeforeAfterViewerProps {
   handleStyle?: 'arrows' | 'circle' | 'line';
   labels?: boolean | { before?: string; after?: string };
   labelPosition?: 'top' | 'bottom';
-  animate?: boolean | { duration?: number; delay?: number; easing?: string };
+  animate?: boolean | { duration?: number; delay?: number; easing?: string; from?: number };
   animateOnce?: boolean;
   fullscreenButton?: boolean;
   lazyLoad?: boolean;
   zoomControls?: boolean;
   zoomControlsPosition?: CIBeforeAfterConfig['zoomControlsPosition'];
   scrollHint?: boolean;
+  scrollHintText?: string;
   keyboardStep?: number;
   keyboardLargeStep?: number;
   cloudimage?: CIBeforeAfterConfig['cloudimage'];
@@ -1208,7 +1228,7 @@ When `animate` is enabled, the slider handle performs a reveal animation the fir
 
 1. An `IntersectionObserver` watches the container
 2. When the container becomes visible (threshold: 0.3), the animation triggers
-3. The handle starts at one edge (0% for horizontal, 0% for vertical) and animates to `initialPosition`
+3. The handle starts at `animate.from` (default `0` — the left/top edge) and animates to `initialPosition`
 4. The animation uses `--ci-before-after-animate-duration` and `--ci-before-after-animate-easing`
 5. If `animateOnce: true` (default), subsequent viewport entries do not re-trigger
 
@@ -1220,6 +1240,9 @@ When `animate` is enabled, the slider handle performs a reveal animation the fir
 
 // Custom timing
 { animate: { duration: 1200, delay: 200, easing: 'cubic-bezier(0.25, 0.46, 0.45, 0.94)' } }
+
+// Reveal from the right/bottom edge
+{ animate: { from: 100 } }
 ```
 
 ### 13.2 Lazy Loading
@@ -1465,12 +1488,14 @@ All data attributes use the `data-ci-before-after-` prefix.
 | `data-ci-before-after-animate-duration` | `number string` | `config.animate.duration` |
 | `data-ci-before-after-animate-delay` | `number string` | `config.animate.delay` |
 | `data-ci-before-after-animate-easing` | `string` | `config.animate.easing` |
+| `data-ci-before-after-animate-from` | `number string` | `config.animate.from` |
 | `data-ci-before-after-animate-once` | `boolean string` | `config.animateOnce` |
 | `data-ci-before-after-fullscreen-button` | `boolean string` | `config.fullscreenButton` |
 | `data-ci-before-after-lazy-load` | `boolean string` | `config.lazyLoad` |
 | `data-ci-before-after-zoom-controls` | `boolean string` | `config.zoomControls` |
 | `data-ci-before-after-zoom-controls-position` | `string` | `config.zoomControlsPosition` |
 | `data-ci-before-after-scroll-hint` | `boolean string` | `config.scrollHint` |
+| `data-ci-before-after-scroll-hint-text` | `string` | `config.scrollHintText` |
 | `data-ci-before-after-keyboard-step` | `number string` | `config.keyboardStep` |
 | `data-ci-before-after-keyboard-large-step` | `number string` | `config.keyboardLargeStep` |
 | `data-ci-before-after-ci-token` | `string` | `config.cloudimage.token` |

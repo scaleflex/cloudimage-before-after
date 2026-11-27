@@ -14,13 +14,19 @@ import { createHandle } from '../slider/handle';
 import { SliderGestures } from '../slider/gestures';
 import { ZoomPanController } from '../zoom/zoom-pan';
 import { ZoomGestures } from '../zoom/gestures';
-import { createZoomControls } from '../zoom/controls';
+import { createZoomControls, type ZoomControlsResult } from '../zoom/controls';
 import { ScrollHint } from '../zoom/scroll-hint';
 import { createLabels, updateLabelVisibility } from '../labels/labels';
 import { FullscreenManager } from '../fullscreen/fullscreen';
 import { EntranceAnimation } from '../animation/entrance';
 import { KeyboardHandler } from '../a11y/keyboard';
 import { updateAriaValue, setContainerAria } from '../a11y/aria';
+import {
+  positionToImageFraction,
+  imageFractionToPosition,
+  isUsableGeometry,
+  type AnchorGeometry,
+} from '../utils/image-anchor';
 
 export class CIBeforeAfterCore implements CIBeforeAfterInstance {
   private config: ResolvedConfig;
@@ -39,10 +45,18 @@ export class CIBeforeAfterCore implements CIBeforeAfterInstance {
   private resizeObserver: ResizeObserver | null = null;
   private zoomControlsEl: HTMLElement | null = null;
   private zoomControlsEvents: import('../utils/events').EventManager | null = null;
+  private zoomControlsUpdateState: ZoomControlsResult['updateState'] | null = null;
   private lazyLoadObserver: IntersectionObserver | null = null;
   private resizeDebounceTimer: ReturnType<typeof setTimeout> | null = null;
   private animTransitionTimer: ReturnType<typeof setTimeout> | null = null;
   private suppressCallbacks = false;
+  /** Photo fraction (0–1) under the divider, kept to restore it after a fullscreen switch. */
+  private imageAnchor: number | null = null;
+  private restoringAnchor = false;
+  private anchorRestoreFrame: number | null = null;
+  /** Debounced anchor capture: measuring forces layout, so it stays out of drag/pan frames. */
+  private anchorCaptureTimer: ReturnType<typeof setTimeout> | null = null;
+  private anchorResizeObserver: ResizeObserver | null = null;
 
   constructor(
     target: HTMLElement | string,
@@ -212,11 +226,14 @@ export class CIBeforeAfterCore implements CIBeforeAfterInstance {
       this.zoomPan.updateConfig(this.config);
 
       // Handle scrollHint change independently of zoom toggle
-      if (this.config.scrollHint !== oldConfig.scrollHint) {
+      if (
+        this.config.scrollHint !== oldConfig.scrollHint ||
+        this.config.scrollHintText !== oldConfig.scrollHintText
+      ) {
         this.scrollHint?.destroy();
         this.scrollHint = null;
         if (this.config.scrollHint) {
-          this.scrollHint = new ScrollHint(this.elements.container);
+          this.scrollHint = new ScrollHint(this.elements.container, this.config.scrollHintText);
         }
       }
 
@@ -227,6 +244,7 @@ export class CIBeforeAfterCore implements CIBeforeAfterInstance {
       ) {
         this.zoomControlsEvents?.destroy();
         this.zoomControlsEvents = null;
+        this.zoomControlsUpdateState = null;
         this.zoomControlsEl?.remove();
         this.zoomControlsEl = null;
         this.elements.container.classList.remove('ci-before-after-container--zoom-top-right');
@@ -234,20 +252,12 @@ export class CIBeforeAfterCore implements CIBeforeAfterInstance {
         this.elements.container.classList.remove('ci-before-after-container--zoom-left');
 
         if (this.config.zoomControls) {
-          const controls = createZoomControls(
-            this.config.zoomControlsPosition,
-            {
-              onZoomIn: () => this.zoomPan?.zoomIn(),
-              onZoomOut: () => this.zoomPan?.zoomOut(),
-              onReset: () => this.zoomPan?.resetZoom(),
-            },
-          );
-          this.zoomControlsEl = controls.element;
-          this.zoomControlsEvents = controls.events;
-          this.elements.container.appendChild(this.zoomControlsEl);
-          this.applyZoomPositionClasses();
+          this.mountZoomControls();
         }
       }
+
+      // zoomMin/zoomMax may have changed without the zoom level itself changing
+      this.syncZoomControlsState();
     }
 
     // Update initial position
@@ -297,9 +307,13 @@ export class CIBeforeAfterCore implements CIBeforeAfterInstance {
     this.lazyLoadObserver = null;
     this.zoomControlsEvents?.destroy();
     this.zoomControlsEvents = null;
+    this.zoomControlsUpdateState = null;
     this.zoomControlsEl?.remove();
     if (this.resizeDebounceTimer) clearTimeout(this.resizeDebounceTimer);
     if (this.animTransitionTimer) clearTimeout(this.animTransitionTimer);
+    if (this.anchorRestoreFrame !== null) cancelAnimationFrame(this.anchorRestoreFrame);
+    if (this.anchorCaptureTimer) clearTimeout(this.anchorCaptureTimer);
+    this.anchorResizeObserver?.disconnect();
 
     // SEC-03: Clear container instead of restoring unsanitized HTML
     this.elements.container.innerHTML = '';
@@ -436,13 +450,7 @@ export class CIBeforeAfterCore implements CIBeforeAfterInstance {
     // Fullscreen
     if (this.config.fullscreenButton) {
       this.elements.container.classList.add('ci-before-after-container--has-fullscreen');
-      this.fullscreenManager = new FullscreenManager(
-        this.elements.container,
-        (isFullscreen) => {
-          this.state.isFullscreen = isFullscreen;
-          safeCall(this.config.onFullscreenChange, isFullscreen);
-        },
-      );
+      this.fullscreenManager = this.createFullscreenManager();
     }
 
     // Entrance animation
@@ -464,14 +472,21 @@ export class CIBeforeAfterCore implements CIBeforeAfterInstance {
       (level) => {
         this.state.zoomLevel = level;
         this.syncClip();
+        this.syncZoomControlsState();
         safeCall(this.config.onZoom, level);
+      },
+      () => {
+        this.syncClip();
+        // Pan changes alone affect whether reset does anything
+        this.syncZoomControlsState();
+        this.scheduleAnchorCapture();
       },
       () => this.syncClip(),
     );
 
     // Scroll hint
     if (this.config.scrollHint) {
-      this.scrollHint = new ScrollHint(this.elements.container);
+      this.scrollHint = new ScrollHint(this.elements.container, this.config.scrollHintText);
     }
 
     // Zoom gestures
@@ -484,20 +499,37 @@ export class CIBeforeAfterCore implements CIBeforeAfterInstance {
 
     // Zoom controls
     if (this.config.zoomControls) {
-      const controls = createZoomControls(
-        this.config.zoomControlsPosition,
-        {
-          onZoomIn: () => this.zoomPan?.zoomIn(),
-          onZoomOut: () => this.zoomPan?.zoomOut(),
-          onReset: () => this.zoomPan?.resetZoom(),
-        },
-      );
-      this.zoomControlsEl = controls.element;
-      this.zoomControlsEvents = controls.events;
-      this.elements.container.appendChild(this.zoomControlsEl);
-
-      this.applyZoomPositionClasses();
+      this.mountZoomControls();
     }
+  }
+
+  private mountZoomControls(): void {
+    const controls = createZoomControls(
+      this.config.zoomControlsPosition,
+      {
+        onZoomIn: () => this.zoomPan?.zoomIn(),
+        onZoomOut: () => this.zoomPan?.zoomOut(),
+        onReset: () => this.zoomPan?.resetZoom(),
+      },
+    );
+    this.zoomControlsEl = controls.element;
+    this.zoomControlsEvents = controls.events;
+    this.zoomControlsUpdateState = controls.updateState;
+    this.elements.container.appendChild(this.zoomControlsEl);
+
+    this.applyZoomPositionClasses();
+    this.syncZoomControlsState();
+  }
+
+  private syncZoomControlsState(): void {
+    if (!this.zoomControlsUpdateState || !this.zoomPan) return;
+    this.zoomControlsUpdateState({
+      level: this.zoomPan.getZoom(),
+      min: this.config.zoomMin,
+      max: this.config.zoomMax,
+      resetLevel: this.zoomPan.getResetLevel(),
+      isPanned: this.zoomPan.isPanned(),
+    });
   }
 
   private applyZoomPositionClasses(): void {
@@ -516,10 +548,9 @@ export class CIBeforeAfterCore implements CIBeforeAfterInstance {
       this.elements.clip.style.transition = '';
     }
 
-    // Set initial position to edge for animation
-    const startPosition = 0;
+    // Set the start position for the animation (animate.from, default: left/top edge)
     this.suppressCallbacks = true;
-    this.updatePosition(startPosition);
+    this.updatePosition(this.config.animateFrom);
     this.suppressCallbacks = false;
 
     this.entranceAnimation = new EntranceAnimation(
@@ -648,17 +679,21 @@ export class CIBeforeAfterCore implements CIBeforeAfterInstance {
     }
 
     this.elements.container.classList.remove('ci-before-after-loading');
+    this.captureImageAnchor();
     safeCall(this.config.onReady);
   }
 
   private getClipZoomInfo(): ClipZoomInfo | undefined {
-    if (!this.zoomPan || this.zoomPan.getZoom() <= 1) return undefined;
-    const pan = this.zoomPan.getPan();
+    if (!this.zoomPan) return undefined;
+    // Rendered (not target) transform, so the clip edge stays on the divider
+    // while a zoom transition animates
+    const { zoom, panX, panY } = this.zoomPan.getRenderedTransform();
+    if (zoom <= 1) return undefined;
     const size = this.zoomPan.getContainerSize();
     return {
-      level: this.zoomPan.getZoom(),
-      panX: pan.x,
-      panY: pan.y,
+      level: zoom,
+      panX,
+      panY,
       containerWidth: size.width,
       containerHeight: size.height,
     };
@@ -679,6 +714,13 @@ export class CIBeforeAfterCore implements CIBeforeAfterInstance {
       this.state.position,
       this.config.orientation,
     );
+    // Discrete moves (click, keys, API) are measured right away; continuous ones
+    // (drag, hover) are debounced to keep forced layout out of every frame
+    if (this.state.isDragging || this.config.mode === 'hover') {
+      this.scheduleAnchorCapture();
+    } else {
+      this.flushAnchorCapture(true);
+    }
     // BUG-10: Only fire callback when not suppressed (e.g. during init/animation setup)
     if (!this.suppressCallbacks) {
       safeCall(this.config.onSlide, this.state.position);
@@ -693,6 +735,7 @@ export class CIBeforeAfterCore implements CIBeforeAfterInstance {
   private onDragEnd(): void {
     this.state.isDragging = false;
     this.elements.container.classList.remove('ci-before-after-container--dragging');
+    this.flushAnchorCapture();
   }
 
   private resolveImageSrc(src: string): string {
@@ -784,6 +827,7 @@ export class CIBeforeAfterCore implements CIBeforeAfterInstance {
     this.scrollHint = null;
     this.zoomControlsEvents?.destroy();
     this.zoomControlsEvents = null;
+    this.zoomControlsUpdateState = null;
     this.zoomControlsEl?.remove();
     this.zoomControlsEl = null;
     this.zoomPan?.destroy();
@@ -800,18 +844,115 @@ export class CIBeforeAfterCore implements CIBeforeAfterInstance {
   private rebuildFullscreen(): void {
     this.fullscreenManager?.destroy();
     this.fullscreenManager = null;
+    this.anchorResizeObserver?.disconnect();
+    this.anchorResizeObserver = null;
     this.elements.container.classList.remove('ci-before-after-container--has-fullscreen');
 
     if (this.config.fullscreenButton) {
       this.elements.container.classList.add('ci-before-after-container--has-fullscreen');
-      this.fullscreenManager = new FullscreenManager(
-        this.elements.container,
-        (isFullscreen) => {
-          this.state.isFullscreen = isFullscreen;
-          safeCall(this.config.onFullscreenChange, isFullscreen);
-        },
-      );
+      this.fullscreenManager = this.createFullscreenManager();
     }
+  }
+
+  private createFullscreenManager(): FullscreenManager {
+    this.observeAnchorResize();
+    return new FullscreenManager(
+      this.elements.container,
+      (isFullscreen) => {
+        this.state.isFullscreen = isFullscreen;
+        this.scheduleAnchorRestore();
+        safeCall(this.config.onFullscreenChange, isFullscreen);
+      },
+      // Last chance to measure the photo point while the old layout is still in place
+      () => this.flushAnchorCapture(),
+    );
+  }
+
+  /**
+   * Responsive resizes outside fullscreen also move the photo under the divider
+   * (object-fit: cover), so re-capture the anchor after them. Resizes caused by
+   * a fullscreen switch are skipped (restoringAnchor is set by then).
+   */
+  private observeAnchorResize(): void {
+    if (this.anchorResizeObserver || typeof ResizeObserver === 'undefined') return;
+    this.anchorResizeObserver = new ResizeObserver(() => {
+      if (!this.restoringAnchor) this.scheduleAnchorCapture();
+    });
+    this.anchorResizeObserver.observe(this.elements.container);
+  }
+
+  /**
+   * Fullscreen changes the container size and object-fit (cover → contain),
+   * so the photo moves under the divider. Put the divider back on the same
+   * photo point once the new layout — and the zoom pan adjustment, which runs
+   * in a ResizeObserver — has settled: two frames after the change.
+   */
+  private scheduleAnchorRestore(): void {
+    if (this.imageAnchor === null || typeof requestAnimationFrame === 'undefined') return;
+    if (this.anchorRestoreFrame !== null) cancelAnimationFrame(this.anchorRestoreFrame);
+    this.restoringAnchor = true;
+    this.anchorRestoreFrame = requestAnimationFrame(() => {
+      this.anchorRestoreFrame = requestAnimationFrame(() => {
+        this.anchorRestoreFrame = null;
+        this.restoringAnchor = false;
+        // The handle was grabbed meanwhile: the user's position wins
+        if (this.state.isDragging) return;
+        const geometry = this.measureAnchorGeometry();
+        if (this.imageAnchor === null || !geometry) return;
+        // Same photo point in a new layout is not a user slide: no onSlide
+        this.suppressCallbacks = true;
+        this.updatePosition(imageFractionToPosition(this.imageAnchor, geometry));
+        this.suppressCallbacks = false;
+      });
+    });
+  }
+
+  private scheduleAnchorCapture(): void {
+    if (!this.config.fullscreenButton) return;
+    if (this.anchorCaptureTimer) clearTimeout(this.anchorCaptureTimer);
+    this.anchorCaptureTimer = setTimeout(() => {
+      this.anchorCaptureTimer = null;
+      this.captureImageAnchor();
+    }, ANCHOR_CAPTURE_DELAY_MS);
+  }
+
+  /** Run a pending capture now (or capture anyway with `force`). */
+  private flushAnchorCapture(force = false): void {
+    if (!this.anchorCaptureTimer && !force) return;
+    if (this.anchorCaptureTimer) clearTimeout(this.anchorCaptureTimer);
+    this.anchorCaptureTimer = null;
+    this.captureImageAnchor();
+  }
+
+  private captureImageAnchor(): void {
+    if (this.restoringAnchor || !this.config.fullscreenButton) return;
+    const geometry = this.measureAnchorGeometry();
+    if (geometry) {
+      this.imageAnchor = positionToImageFraction(this.state.position, geometry);
+    }
+  }
+
+  private measureAnchorGeometry(): AnchorGeometry | null {
+    const { container, viewport, beforeImage } = this.elements;
+    const horizontal = this.config.orientation === 'horizontal';
+    const style = getComputedStyle(beforeImage);
+    const [posX = '50%', posY = posX] = (style.objectPosition || '50% 50%').split(/\s+/);
+    const pan = this.zoomPan?.getPan() ?? { x: 0, y: 0 };
+
+    const geometry: AnchorGeometry = {
+      containerSize: horizontal ? container.clientWidth : container.clientHeight,
+      viewportOffset: offsetWithin(viewport, container, horizontal),
+      imageOffset: offsetWithin(beforeImage, viewport, horizontal),
+      boxMain: horizontal ? beforeImage.offsetWidth : beforeImage.offsetHeight,
+      boxCross: horizontal ? beforeImage.offsetHeight : beforeImage.offsetWidth,
+      naturalMain: horizontal ? beforeImage.naturalWidth : beforeImage.naturalHeight,
+      naturalCross: horizontal ? beforeImage.naturalHeight : beforeImage.naturalWidth,
+      objectFit: style.objectFit || 'fill',
+      objectPosition: horizontal ? posX : posY,
+      zoom: this.zoomPan?.getZoom() ?? 1,
+      pan: horizontal ? pan.x : pan.y,
+    };
+    return isUsableGeometry(geometry) ? geometry : null;
   }
 
   private initResizeObserver(): void {
@@ -859,4 +1000,17 @@ function shallowEqual<T extends object>(a: T | undefined, b: T | undefined): boo
     if (a[key] !== b[key]) return false;
   }
   return true;
+}
+
+const ANCHOR_CAPTURE_DELAY_MS = 150;
+
+/** Untransformed offset of `el` inside `ancestor`, summed along the offsetParent chain. */
+function offsetWithin(el: HTMLElement, ancestor: HTMLElement, horizontal: boolean): number {
+  let offset = 0;
+  let node: HTMLElement | null = el;
+  while (node && node !== ancestor) {
+    offset += horizontal ? node.offsetLeft : node.offsetTop;
+    node = node.offsetParent as HTMLElement | null;
+  }
+  return offset;
 }

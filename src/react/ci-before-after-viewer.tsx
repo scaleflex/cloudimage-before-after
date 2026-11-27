@@ -112,6 +112,7 @@ export const CIBeforeAfterViewer = forwardRef<CIBeforeAfterViewerRef, CIBeforeAf
       configProps.zoomControls,
       configProps.zoomControlsPosition,
       configProps.scrollHint,
+      configProps.scrollHintText,
       configProps.keyboardStep,
       configProps.keyboardLargeStep,
       configProps.animate,
