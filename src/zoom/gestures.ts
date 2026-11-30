@@ -64,14 +64,9 @@ export class ZoomGestures {
 
     // Safari GestureEvent
     if (typeof window !== 'undefined' && 'GestureEvent' in window) {
-      let gestureCenterX = 0;
-      let gestureCenterY = 0;
-
       this.events.onNonPassive(this.container, 'gesturestart' as keyof HTMLElementEventMap, (e: Event) => {
         e.preventDefault();
         this.initialPinchZoom = this.zoomPan.getZoom();
-        const ge = e as GestureEvent & { clientX: number; clientY: number };
-        ({ x: gestureCenterX, y: gestureCenterY } = this.zoomPan.toLocal(ge.clientX, ge.clientY));
       });
 
       this.events.onNonPassive(this.container, 'gesturechange' as keyof HTMLElementEventMap, (e: Event) => {
