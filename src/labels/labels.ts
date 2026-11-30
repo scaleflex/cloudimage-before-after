@@ -5,7 +5,7 @@ export function createLabels(
   beforeText: string,
   afterText: string,
   position: LabelPosition,
-  orientation: Orientation,
+  _orientation: Orientation, // kept in the signature; labels do not depend on it yet
 ): { before: HTMLElement; after: HTMLElement } {
   const posClass = `ci-before-after-label--${position}`;
 
@@ -28,7 +28,7 @@ export function updateLabelVisibility(
   beforeLabel: HTMLElement | null,
   afterLabel: HTMLElement | null,
   position: number,
-  orientation: Orientation,
+  _orientation: Orientation, // kept in the signature; labels do not depend on it yet
 ): void {
   if (!beforeLabel || !afterLabel) return;
 
