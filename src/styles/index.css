@@ -95,6 +95,18 @@
   justify-content: center;
   width: 100vw;
   height: 100vh;
+  /* cqh below = the content box height, so host padding/border don't crop the photo */
+  container-type: size;
+}
+
+.ci-before-after-container--fullscreen .ci-before-after-frame {
+  height: auto;
+  flex: none;
+  /* Exactly the photo's box: a portrait photo on a landscape screen gets the
+     bars around it, not inside the image, so zoom/pan stay on the photo.
+     --ci-before-after-ratio (natural width / height) is set once the image loads. */
+  width: min(100%, calc(100vh * var(--ci-before-after-ratio, 1000)));
+  width: min(100%, calc(100cqh * var(--ci-before-after-ratio, 1000)));
 }
 
 .ci-before-after-container--fullscreen .ci-before-after-viewport {
@@ -103,6 +115,14 @@
 
 .ci-before-after-container--fullscreen .ci-before-after-wrapper {
   max-height: 100vh;
+  max-height: 100cqh;
+}
+
+/* The viewport is sized to the photo's own ratio; a custom aspectRatio would put
+   bars back inside the image (it still applies outside fullscreen). Only once the
+   ratio is known (--has-ratio), so a failed load keeps the configured box. */
+.ci-before-after-container--fullscreen .ci-before-after-frame--has-ratio .ci-before-after-wrapper {
+  aspect-ratio: var(--ci-before-after-ratio) !important;
 }
 
 .ci-before-after-container--fullscreen .ci-before-after-image {
@@ -115,6 +135,14 @@
 
 .ci-before-after-container--vertical.ci-before-after-container--dragging {
   cursor: ns-resize;
+}
+
+/* === Frame (the photo's box; clips the zoomed viewport) === */
+.ci-before-after-frame {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
 }
 
 /* === Viewport (zoom/pan target) === */
@@ -387,6 +415,15 @@
 .ci-before-after-zoom-controls button:focus-visible {
   outline: 2px solid #4d90fe;
   outline-offset: -2px;
+}
+
+.ci-before-after-zoom-controls button[aria-disabled="true"] {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.ci-before-after-zoom-controls button[aria-disabled="true"]:hover {
+  background: transparent;
 }
 
 /* Zoom Controls: Positions */

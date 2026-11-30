@@ -4,15 +4,14 @@ export class ScrollHint {
   private el: HTMLElement;
   private timeout: ReturnType<typeof setTimeout> | null = null;
 
-  constructor(container: HTMLElement) {
+  /** @param text Hint text; `{modifier}` is replaced with the Command key symbol on Mac and "Ctrl" elsewhere. */
+  constructor(container: HTMLElement, text: string) {
     this.el = createElement('div', 'ci-before-after-scroll-hint', {
       'aria-hidden': 'true',
     });
 
     const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/.test(navigator.userAgent);
-    this.el.textContent = isMac
-      ? '\u2318 + scroll or pinch to zoom'
-      : 'Ctrl + scroll or pinch to zoom';
+    this.el.textContent = text.split('{modifier}').join(isMac ? '\u2318' : 'Ctrl');
 
     container.appendChild(this.el);
   }

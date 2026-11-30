@@ -65,6 +65,7 @@ export function useCIBeforeAfter(config: CIBeforeAfterConfig) {
     config.zoomControls,
     config.zoomControlsPosition,
     config.scrollHint,
+    config.scrollHintText,
     config.keyboardStep,
     config.keyboardLargeStep,
     config.animate,

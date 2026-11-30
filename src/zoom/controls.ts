@@ -15,6 +15,38 @@ export interface ZoomControlsCallbacks {
 export interface ZoomControlsResult {
   element: HTMLElement;
   events: EventManager;
+  /** Sync the disabled state of the buttons with the current zoom/pan state. */
+  updateState: (state: ZoomControlsState) => void;
+}
+
+export interface ZoomControlsState {
+  level: number;
+  min: number;
+  max: number;
+  /** Zoom level that "reset" goes to. */
+  resetLevel: number;
+  isPanned: boolean;
+}
+
+// Tolerance for float drift from repeated multiply/divide by the zoom step.
+const LIMIT_EPSILON = 1e-6;
+
+// aria-disabled instead of the native `disabled` attribute: a natively disabled
+// button drops keyboard focus, so pressing Enter on "+" until the limit would
+// throw focus back to <body>.
+/** aria-disabled does not block clicks by itself */
+function ifEnabled(button: HTMLElement, action: () => void): () => void {
+  return () => {
+    if (button.getAttribute('aria-disabled') !== 'true') action();
+  };
+}
+
+function setDisabled(button: HTMLElement, disabled: boolean): void {
+  const value = String(disabled);
+  // Called on every pan frame — skip redundant DOM writes
+  if (button.getAttribute('aria-disabled') !== value) {
+    button.setAttribute('aria-disabled', value);
+  }
 }
 
 export function createZoomControls(
@@ -29,22 +61,30 @@ export function createZoomControls(
     'aria-label': 'Zoom in',
   });
   zoomInBtn.innerHTML = PLUS_ICON;
-  events.on(zoomInBtn, 'click', callbacks.onZoomIn);
+  events.on(zoomInBtn, 'click', ifEnabled(zoomInBtn, callbacks.onZoomIn));
 
   const zoomOutBtn = createElement('button', 'ci-before-after-zoom-out', {
     type: 'button',
     'aria-label': 'Zoom out',
   });
   zoomOutBtn.innerHTML = MINUS_ICON;
-  events.on(zoomOutBtn, 'click', callbacks.onZoomOut);
+  events.on(zoomOutBtn, 'click', ifEnabled(zoomOutBtn, callbacks.onZoomOut));
 
   const resetBtn = createElement('button', 'ci-before-after-zoom-reset', {
     type: 'button',
     'aria-label': 'Reset zoom',
   });
   resetBtn.innerHTML = RESET_ICON;
-  events.on(resetBtn, 'click', callbacks.onReset);
+  events.on(resetBtn, 'click', ifEnabled(resetBtn, callbacks.onReset));
 
   wrapper.append(zoomInBtn, zoomOutBtn, resetBtn);
-  return { element: wrapper, events };
+
+  const updateState = ({ level, min, max, resetLevel, isPanned }: ZoomControlsState): void => {
+    setDisabled(zoomInBtn, level >= max - LIMIT_EPSILON);
+    setDisabled(zoomOutBtn, level <= min + LIMIT_EPSILON);
+    // Reset is a no-op when already at the reset level with no pan offset
+    setDisabled(resetBtn, Math.abs(level - resetLevel) < LIMIT_EPSILON && !isPanned);
+  };
+
+  return { element: wrapper, events, updateState };
 }

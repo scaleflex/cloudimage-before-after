@@ -71,3 +71,17 @@ export function getPositionPercent(
   const offset = orientation === 'horizontal' ? x : y;
   return Math.max(0, Math.min(100, (offset / dimension) * 100));
 }
+
+/**
+ * True when the event originated on a UI control rendered inside the
+ * container (zoom buttons, fullscreen button). Container-level gestures
+ * (dblclick-to-zoom, click-to-move, pan) must ignore such events.
+ */
+export function isControlTarget(e: Event, container: HTMLElement): boolean {
+  const target = e.target;
+  if (!(target instanceof Element)) return false;
+  // Only controls rendered inside the slider — a host page wrapping it in a <button> must not disable gestures.
+  // The zoom panel itself counts too: its gaps between buttons are not part of the photo.
+  const control = target.closest('button, .ci-before-after-zoom-controls');
+  return control !== null && control !== container && container.contains(control);
+}
