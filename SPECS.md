@@ -328,7 +328,7 @@ All configuration is expressed via `data-ci-before-after-*` attributes on the co
 **Auto-initialization (CDN usage):**
 
 ```html
-<script src="https://cdn.cloudimage.io/before-after/1.0.4/before-after.min.js"></script>
+<script src="https://cdn.cloudimage.io/before-after/1.1.0/before-after.min.js"></script>
 <script>CIBeforeAfter.autoInit();</script>
 ```
 
@@ -1077,7 +1077,7 @@ All animations and transitions respect the `prefers-reduced-motion: reduce` medi
 The UMD bundle will be available via Scaleflex CDN:
 
 ```
-https://cdn.cloudimage.io/before-after/1.0.4/before-after.min.js
+https://cdn.cloudimage.io/before-after/1.1.0/before-after.min.js
 ```
 
 ### 10.7 Zero Runtime Dependencies

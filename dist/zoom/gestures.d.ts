@@ -13,6 +13,9 @@ export declare class ZoomGestures {
     private abortController;
     constructor(container: HTMLElement, handle: HTMLElement, zoomPan: ZoomPanController, scrollHintCallback?: (() => void) | undefined);
     private bind;
+    /** Pointer deltas are screen px; pan is layout px (differs under a scaled ancestor). */
+    private panBy;
+    private swallowNextClick;
     private startPan;
     private startTouchPan;
     private startPinch;

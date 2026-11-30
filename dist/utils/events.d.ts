@@ -10,3 +10,9 @@ export declare function getPointerPosition(e: MouseEvent | TouchEvent, rect: DOM
     y: number;
 };
 export declare function getPositionPercent(e: MouseEvent | TouchEvent, rect: DOMRect, orientation: 'horizontal' | 'vertical'): number;
+/**
+ * True when the event originated on a UI control rendered inside the
+ * container (zoom buttons, fullscreen button). Container-level gestures
+ * (dblclick-to-zoom, click-to-move, pan) must ignore such events.
+ */
+export declare function isControlTarget(e: Event, container: HTMLElement): boolean;

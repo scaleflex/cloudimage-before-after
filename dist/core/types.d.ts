@@ -8,6 +8,8 @@ export interface AnimateConfig {
     duration?: number;
     delay?: number;
     easing?: string;
+    /** Position (0–100) the handle starts from before animating to `initialPosition`. Default 0. */
+    from?: number;
 }
 export interface CloudimageConfig {
     token: string;
@@ -42,6 +44,8 @@ export interface CIBeforeAfterConfig {
     zoomControls?: boolean;
     zoomControlsPosition?: ZoomControlsPosition;
     scrollHint?: boolean;
+    /** Scroll hint text; `{modifier}` becomes ⌘ on Mac and Ctrl elsewhere. Default: '{modifier} + scroll or pinch to zoom' */
+    scrollHintText?: string;
     keyboardStep?: number;
     keyboardLargeStep?: number;
     onSlide?: (position: number) => void;
@@ -72,12 +76,14 @@ export interface ResolvedConfig {
     animateDuration: number;
     animateDelay: number;
     animateEasing: string;
+    animateFrom: number;
     animateOnce: boolean;
     fullscreenButton: boolean;
     lazyLoad: boolean;
     zoomControls: boolean;
     zoomControlsPosition: ZoomControlsPosition;
     scrollHint: boolean;
+    scrollHintText: string;
     keyboardStep: number;
     keyboardLargeStep: number;
     onSlide?: (position: number) => void;

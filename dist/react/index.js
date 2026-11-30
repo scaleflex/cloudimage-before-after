@@ -1,6 +1,6 @@
 import { jsx as S } from "react/jsx-runtime";
 import { forwardRef as P, useRef as c, useImperativeHandle as h, useEffect as p } from "react";
-const F = P(
+const A = P(
   function(s, u) {
     const {
       className: a,
@@ -109,6 +109,7 @@ const F = P(
       t.zoomControls,
       t.zoomControlsPosition,
       t.scrollHint,
+      t.scrollHintText,
       t.keyboardStep,
       t.keyboardLargeStep,
       t.animate,
@@ -121,7 +122,7 @@ const F = P(
     ]), /* @__PURE__ */ S("div", { ref: d, className: a, style: m });
   }
 );
-function Z(e) {
+function F(e) {
   const s = c(null), u = c(null), a = c(null);
   return p(() => {
     if (!s.current) return;
@@ -161,6 +162,7 @@ function Z(e) {
     e.zoomControls,
     e.zoomControlsPosition,
     e.scrollHint,
+    e.scrollHintText,
     e.keyboardStep,
     e.keyboardLargeStep,
     e.animate,
@@ -173,7 +175,7 @@ function Z(e) {
   ]), { containerRef: s, instance: u };
 }
 export {
-  F as CIBeforeAfterViewer,
-  Z as useCIBeforeAfter
+  A as CIBeforeAfterViewer,
+  F as useCIBeforeAfter
 };
 //# sourceMappingURL=index.js.map

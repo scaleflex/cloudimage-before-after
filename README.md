@@ -62,7 +62,7 @@ npm install @cloudimage/before-after
 ### CDN
 
 ```html
-<script src="https://cdn.cloudimage.io/before-after/1.0.4/before-after.min.js"></script>
+<script src="https://cdn.cloudimage.io/before-after/1.1.0/before-after.min.js"></script>
 ```
 
 ## Quick Start

@@ -1,6 +1,6 @@
 {
   "name": "@cloudimage/before-after",
-  "version": "1.0.4",
+  "version": "1.1.0",
   "description": "Interactive before/after image comparison slider with zoom, labels, and accessibility",
   "license": "MIT",
   "author": "Scaleflex",
