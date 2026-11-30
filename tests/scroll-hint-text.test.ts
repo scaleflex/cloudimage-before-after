@@ -29,6 +29,12 @@ describe('scrollHintText', () => {
     instance.destroy();
   });
 
+  it('falls back to the default for a non-string text (untyped UMD callers)', () => {
+    const instance = new CIBeforeAfterCore(container, { ...base, scrollHintText: 123 as unknown as string });
+    expect(hintText()).toBe('Ctrl + scroll or pinch to zoom');
+    instance.destroy();
+  });
+
   it('uses a custom text', () => {
     const instance = new CIBeforeAfterCore(container, { ...base, scrollHintText: 'Strg + Scrollen zum Zoomen' });
     expect(hintText()).toBe('Strg + Scrollen zum Zoomen');

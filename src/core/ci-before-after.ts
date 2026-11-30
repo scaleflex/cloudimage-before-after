@@ -10,7 +10,15 @@ import { createElement, resolveElement, getFullscreenElement } from '../utils/do
 import { EventManager } from '../utils/events';
 import { buildCloudimageUrl } from '../utils/cloudimage';
 import { updateClipPath, updateHandlePosition, clampPosition, type ClipZoomInfo } from '../slider/slider';
-import { measureViewportBox, boxFillsContainer, sameBox, isEmptyBox, type ViewportBox } from '../utils/viewport-box';
+import {
+  measureViewportBox,
+  measureLayoutSize,
+  boxFillsContainer,
+  sameBox,
+  sameSize,
+  isEmptyBox,
+  type ViewportBox,
+} from '../utils/viewport-box';
 import { createHandle } from '../slider/handle';
 import { SliderGestures } from '../slider/gestures';
 import { ZoomPanController } from '../zoom/zoom-pan';
@@ -73,6 +81,8 @@ export class CIBeforeAfterCore implements CIBeforeAfterInstance {
   private anchorResizeObserver: ResizeObserver | null = null;
   private viewportBoxObserver: ResizeObserver | null = null;
   private staticViewportBox: ViewportBox | null = null;
+  /** Untransformed size of the clip (photo box); cached, kept fresh by observeViewportBox(). */
+  private clipSize: { width: number; height: number } | null = null;
 
   constructor(
     target: HTMLElement | string,
@@ -166,6 +176,7 @@ export class CIBeforeAfterCore implements CIBeforeAfterInstance {
       // Reset loading state for new images
       this.state.isReady = false;
       this.elements.container.classList.add('ci-before-after-loading');
+      this.zoomPan?.setContentTracking(false); // the photo box size means nothing until the new images load
 
       if (beforeSrcChanged || cloudimageChanged) {
         this.elements.beforeImage.src = this.resolveImageSrc(this.config.beforeSrc);
@@ -195,7 +206,7 @@ export class CIBeforeAfterCore implements CIBeforeAfterInstance {
 
     // Update aspect ratio
     if (this.config.aspectRatio !== oldConfig.aspectRatio) {
-      this.elements.wrapper.style.aspectRatio = this.config.aspectRatio || '';
+      this.applyAspectRatio();
     }
 
     // Update theme
@@ -307,7 +318,11 @@ export class CIBeforeAfterCore implements CIBeforeAfterInstance {
     // Re-render with the new config. Not a move: it must not cancel a pending
     // fullscreen restore (e.g. update() called from onFullscreenChange / React)
     if (this.config.orientation !== oldConfig.orientation) this.anchorPinned = false; // anchor is per axis
+    // Same position: no onSlide (React wrappers call update() on every render)
+    const suppressed = this.suppressCallbacks;
+    this.suppressCallbacks = true;
     this.updatePosition(this.state.position, false);
+    this.suppressCallbacks = suppressed;
   }
 
   destroy(): void {
@@ -513,7 +528,9 @@ export class CIBeforeAfterCore implements CIBeforeAfterInstance {
         else this.captureImageAnchor();
       },
       () => this.syncClip(),
+      this.elements.clip, // the photo box: can be taller than a fixed-height container
     );
+    this.zoomPan.setContentTracking(this.state.isReady); // otherwise from onImagesReady()
     // zoomMin > 1 starts zoomed: the constructor's transform ran before this.zoomPan was set
     this.state.zoomLevel = this.zoomPan.getZoom();
     this.syncClip();
@@ -574,7 +591,8 @@ export class CIBeforeAfterCore implements CIBeforeAfterInstance {
     this.elements.container.classList.toggle('ci-before-after-container--zoom-left', pos.endsWith('-left'));
   }
 
-  private initEntranceAnimation(): void {
+  /** Start position of the entrance animation (animate.from, default: left/top edge), no onSlide. */
+  private moveToAnimateFrom(): void {
     // Clear any pending animation transition timer from a previous animation
     if (this.animTransitionTimer) {
       clearTimeout(this.animTransitionTimer);
@@ -582,11 +600,13 @@ export class CIBeforeAfterCore implements CIBeforeAfterInstance {
       this.elements.handle.style.transition = '';
       this.elements.clip.style.transition = '';
     }
-
-    // Set the start position for the animation (animate.from, default: left/top edge)
     this.suppressCallbacks = true;
     this.updatePosition(this.config.animateFrom);
     this.suppressCallbacks = false;
+  }
+
+  private initEntranceAnimation(): void {
+    this.moveToAnimateFrom();
 
     this.entranceAnimation = new EntranceAnimation(
       this.elements.container,
@@ -617,6 +637,7 @@ export class CIBeforeAfterCore implements CIBeforeAfterInstance {
           }, this.config.animateDuration);
         }
       },
+      () => this.moveToAnimateFrom(),
     );
   }
 
@@ -707,20 +728,32 @@ export class CIBeforeAfterCore implements CIBeforeAfterInstance {
     if (this.state.isReady) return;
     this.state.isReady = true;
 
-    // Set aspect ratio from before image
+    this.applyAspectRatio();
     const { naturalWidth, naturalHeight } = this.elements.beforeImage;
+    // Fullscreen sizes the viewport to the photo (no bars inside the image), see index.css.
+    // A new photo without a size (failed to load) must not keep the previous one's ratio
+    const frame = this.elements.viewport.parentElement as HTMLElement;
     if (naturalWidth && naturalHeight) {
-      this.elements.wrapper.style.aspectRatio = `${naturalWidth} / ${naturalHeight}`;
-      // Fullscreen sizes the viewport to the photo (no bars inside the image), see index.css
-      const frame = this.elements.viewport.parentElement as HTMLElement;
       frame.style.setProperty('--ci-before-after-ratio', String(naturalWidth / naturalHeight));
       frame.classList.add('ci-before-after-frame--has-ratio');
+    } else {
+      frame.style.removeProperty('--ci-before-after-ratio');
+      frame.classList.remove('ci-before-after-frame--has-ratio');
     }
 
     this.elements.container.classList.remove('ci-before-after-loading');
     this.anchorLayout = null; // natural size and aspect ratio are known now
+    this.clipSize = null;
+    this.zoomPan?.setContentTracking(true);
     this.captureImageAnchor();
     safeCall(this.config.onReady);
+  }
+
+  /** A configured aspectRatio wins; without one, the before image's own ratio once it has loaded. */
+  private applyAspectRatio(): void {
+    const { naturalWidth, naturalHeight } = this.elements.beforeImage;
+    const natural = this.state.isReady && naturalWidth && naturalHeight ? `${naturalWidth} / ${naturalHeight}` : '';
+    this.elements.wrapper.style.aspectRatio = this.config.aspectRatio || natural;
   }
 
   /**
@@ -739,18 +772,39 @@ export class CIBeforeAfterCore implements CIBeforeAfterInstance {
   private observeViewportBox(): void {
     if (typeof ResizeObserver === 'undefined') return;
     this.viewportBoxObserver = new ResizeObserver(() => {
+      // The photo box can change on its own (image load in a fixed-height container)
+      const clip = this.measureClipSize();
+      const clipChanged = clip.width > 0 && clip.height > 0 && !(this.clipSize && sameSize(clip, this.clipSize));
+      if (clipChanged) this.clipSize = clip;
+
       if (this.zoomPan) {
         this.staticViewportBox = null; // ZoomPanController owns the box; re-measure if zoom is turned off
+        if (clipChanged) this.syncClip();
         return;
       }
       const box = measureViewportBox(this.elements.viewport, this.elements.container);
-      if (isEmptyBox(box)) return; // hidden: keep the last real box
-      if (this.staticViewportBox && sameBox(box, this.staticViewportBox)) return;
-      this.staticViewportBox = box;
-      this.syncClip();
+      // Hidden: keep the last real box
+      const boxChanged = !isEmptyBox(box) && !(this.staticViewportBox && sameBox(box, this.staticViewportBox));
+      if (boxChanged) this.staticViewportBox = box;
+      if (boxChanged || clipChanged) this.syncClip();
     });
     this.viewportBoxObserver.observe(this.elements.container);
     this.viewportBoxObserver.observe(this.elements.viewport);
+    this.viewportBoxObserver.observe(this.elements.clip);
+  }
+
+  private measureClipSize(): { width: number; height: number } {
+    const zoom = this.zoomPan?.getRenderedTransform().zoom ?? 1;
+    return measureLayoutSize(this.elements.clip, this.elements.container, zoom);
+  }
+
+  /** Cached photo box size; null while it has no layout (falls back to the viewport). */
+  private getClipSize(): { width: number; height: number } | null {
+    if (!this.clipSize) {
+      const size = this.measureClipSize();
+      if (size.width > 0 && size.height > 0) this.clipSize = size;
+    }
+    return this.clipSize;
   }
 
   private getClipZoomInfo(): ClipZoomInfo | undefined {
@@ -758,8 +812,14 @@ export class CIBeforeAfterCore implements CIBeforeAfterInstance {
     // while a zoom transition animates
     const { zoom, panX, panY } = this.zoomPan?.getRenderedTransform() ?? { zoom: 1, panX: 0, panY: 0 };
     const box = this.zoomPan?.getViewportBox() ?? this.getStaticViewportBox();
-    if (zoom <= 1 && panX === 0 && panY === 0 && boxFillsContainer(box)) return undefined;
+    const clip = this.getClipSize();
+    const horizontal = this.config.orientation === 'horizontal';
+    const clipFillsViewport = !clip
+      || Math.abs((horizontal ? clip.width - box.width : clip.height - box.height)) < 0.5;
+    if (zoom <= 1 && panX === 0 && panY === 0 && boxFillsContainer(box) && clipFillsViewport) return undefined;
     return {
+      clipWidth: clip?.width,
+      clipHeight: clip?.height,
       level: zoom,
       panX,
       panY,
@@ -916,6 +976,8 @@ export class CIBeforeAfterCore implements CIBeforeAfterInstance {
   }
 
   private rebuildFullscreen(): void {
+    // A restore scheduled by a switch just before must not move the divider afterwards
+    this.cancelAnchorRestore();
     this.fullscreenManager?.destroy();
     this.fullscreenManager = null;
     this.anchorResizeObserver?.disconnect();

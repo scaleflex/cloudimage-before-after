@@ -91,6 +91,31 @@ export function measureViewportBox(
   return { width: containerWidth, height: containerHeight, x: 0, y: 0, containerWidth, containerHeight };
 }
 
+/**
+ * Untransformed layout size of an element inside the zoomed viewport (the clip /
+ * photo box). Layout reads — call on resize, not per frame.
+ */
+export function measureLayoutSize(
+  el: HTMLElement,
+  container: HTMLElement,
+  renderedZoom = 1,
+): { width: number; height: number } {
+  const r = el.getBoundingClientRect();
+  if (r.width > 0 && r.height > 0 && renderedZoom > 0) {
+    const scale = getLayoutScale(container);
+    return { width: r.width / scale.x / renderedZoom, height: r.height / scale.y / renderedZoom };
+  }
+  return { width: el.offsetWidth, height: el.offsetHeight };
+}
+
+/**
+ * Sizes measured from rendered rects (divided by the zoom) carry sub-pixel noise:
+ * compare them with a tolerance, not ===.
+ */
+export function sameSize(a: { width: number; height: number }, b: { width: number; height: number }): boolean {
+  return Math.abs(a.width - b.width) < EPSILON && Math.abs(a.height - b.height) < EPSILON;
+}
+
 /** A hidden (display: none) or not yet laid out element measures 0. */
 export function isEmptyBox(box: ViewportBox): boolean {
   return !(box.width > 0 && box.height > 0);
@@ -102,7 +127,9 @@ export function boxFillsContainer(box: ViewportBox): boolean {
     && Math.abs(box.height - box.containerHeight) < EPSILON;
 }
 
+/** Same tolerance as sameSize(): the sizes come from rendered rects divided by the zoom. */
 export function sameBox(a: ViewportBox, b: ViewportBox): boolean {
-  return a.width === b.width && a.height === b.height && a.x === b.x && a.y === b.y
-    && a.containerWidth === b.containerWidth && a.containerHeight === b.containerHeight;
+  const near = (p: number, q: number) => Math.abs(p - q) < EPSILON;
+  return near(a.width, b.width) && near(a.height, b.height) && near(a.x, b.x) && near(a.y, b.y)
+    && near(a.containerWidth, b.containerWidth) && near(a.containerHeight, b.containerHeight);
 }

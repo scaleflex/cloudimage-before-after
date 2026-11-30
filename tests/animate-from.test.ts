@@ -99,5 +99,37 @@ describe('animate.from', () => {
         vi.useRealTimers();
       }
     });
+
+    it('animateOnce: false replays from the start position each time it comes into view', () => {
+      vi.useFakeTimers();
+      const observers: { triggerIntersection(v: boolean): void }[] = [];
+      const OriginalIO = globalThis.IntersectionObserver;
+      globalThis.IntersectionObserver = class extends (OriginalIO as unknown as { new (cb: IntersectionObserverCallback): object }) {
+        constructor(cb: IntersectionObserverCallback) {
+          super(cb);
+          observers.push(this as unknown as { triggerIntersection(v: boolean): void });
+        }
+      } as unknown as typeof IntersectionObserver;
+      try {
+        const onSlide = vi.fn();
+        const instance = new CIBeforeAfterCore(container, {
+          ...base, initialPosition: 30, onSlide, animateOnce: false,
+          animate: { from: 100, duration: 500, delay: 0 },
+        });
+        observers.forEach((o) => o.triggerIntersection(true));
+        vi.advanceTimersByTime(600);
+        expect(instance.getPosition()).toBe(30);
+
+        observers.forEach((o) => o.triggerIntersection(true)); // scrolled back into view
+        expect(instance.getPosition()).toBe(100);
+        vi.advanceTimersByTime(600);
+        expect(instance.getPosition()).toBe(30);
+        expect(onSlide).not.toHaveBeenCalled();
+        instance.destroy();
+      } finally {
+        globalThis.IntersectionObserver = OriginalIO;
+        vi.useRealTimers();
+      }
+    });
   });
 });

@@ -1,9 +1,19 @@
 import type { ResolvedConfig } from '../core/types';
-import { measureViewportBox, sameBox, isEmptyBox, getLayoutScale, type ViewportBox } from '../utils/viewport-box';
+import {
+  measureViewportBox,
+  measureLayoutSize,
+  sameBox,
+  sameSize,
+  isEmptyBox,
+  getLayoutScale,
+  type ViewportBox,
+} from '../utils/viewport-box';
 
 export type { ViewportBox } from '../utils/viewport-box';
 
 const TRANSITION_MS = 300;
+/** Zoom levels this close to zoomMin/zoomMax are snapped to them (same tolerance as the buttons). */
+const LIMIT_EPSILON = 1e-6;
 
 /** 'resize': pan rescaled for a new layout; 'transform': zoom/pan changed. */
 export type TransformChangeReason = 'transform' | 'resize';
@@ -13,6 +23,9 @@ export class ZoomPanController {
   private panX = 0;
   private panY = 0;
   private box: ViewportBox = { width: 0, height: 0, x: 0, y: 0, containerWidth: 0, containerHeight: 0 };
+  /** Last measured photo box size; null without a content element or before it has layout. */
+  private contentSize: { width: number; height: number } | null = null;
+  private contentTracked = false;
   private transitioning = false;
   private transitionEndCleanup: (() => void) | null = null;
   private resizeObserver: ResizeObserver | null = null;
@@ -25,6 +38,10 @@ export class ZoomPanController {
    * @param onTransformFrame Called on every animation frame while a zoom
    *   transition runs (and once when it ends), so dependants like the clip
    *   edge can follow the rendered transform via getRenderedTransform().
+   * @param content The photo box inside the viewport. It can be taller than the
+   *   viewport (a fixed-height host box crops the photo); resizes keep the photo
+   *   point in view by its size once setContentTracking(true) is called (images
+   *   loaded). Until then, and without it, the viewport is used.
    */
   constructor(
     private viewport: HTMLElement,
@@ -33,10 +50,12 @@ export class ZoomPanController {
     private onZoomChange?: (level: number) => void,
     onTransformChange?: (reason: TransformChangeReason) => void,
     onTransformFrame?: () => void,
+    private content?: HTMLElement,
   ) {
     this.onTransformChange = onTransformChange;
     this.onTransformFrame = onTransformFrame;
     this.box = this.measureBox();
+    this.contentSize = this.measureContent();
     this.observeResize();
     // zoomMin > 1: start at the minimum, centred, not below it at 1
     if (this.getResetLevel() > 1) {
@@ -53,6 +72,7 @@ export class ZoomPanController {
     this.resizeObserver = new ResizeObserver(() => this.handleResize(this.measureBox()));
     this.resizeObserver.observe(this.container);
     this.resizeObserver.observe(this.viewport);
+    if (this.content) this.resizeObserver.observe(this.content);
   }
 
   /** Layout reads — only on resize, never per frame. */
@@ -75,32 +95,78 @@ export class ZoomPanController {
   }
 
   /**
+   * Map resizes by the photo box only once the images have loaded. While loading it
+   * has a placeholder height (min-height) or only the before image's, so mapping the
+   * view by it would move the view when the photo arrives.
+   */
+  setContentTracking(on: boolean): void {
+    if (on === this.contentTracked) return;
+    if (on) {
+      // Settle the layout the images just produced by the viewport, as without
+      // tracking, then take the photo box size from that same layout
+      this.handleResize(this.measureBox());
+      this.contentTracked = true;
+      this.contentSize = this.measureContent();
+    } else {
+      this.contentTracked = false;
+      this.contentSize = null;
+    }
+  }
+
+  /**
+   * Untransformed size of the photo box, or null when it is not tracked (no content
+   * element, images not loaded) or has no layout.
+   */
+  private measureContent(): { width: number; height: number } | null {
+    if (!this.content || !this.contentTracked) return null;
+    const size = measureLayoutSize(this.content, this.container, this.getRenderedTransform().zoom);
+    return size.width > 0 && size.height > 0 ? size : null;
+  }
+
+  /**
    * Pan is stored in px, so on resize (e.g. entering/exiting fullscreen) it is
-   * scaled by the size ratio to keep the same image point in view, then
-   * re-clamped and re-applied. Without this the old offset can push the image
-   * out of the smaller container, or off-center in the larger one.
+   * recomputed to keep the same photo point at the centre of the visible area,
+   * then re-clamped and re-applied. Without this the old offset can push the
+   * image out of the smaller container, or off-center in the larger one.
    */
   private handleResize(box: ViewportBox): void {
     // Hidden (display: none) or not laid out: keep the last real box, or the pan
     // would be scaled to 0 and lost for good when the slider is shown again
     if (isEmptyBox(box)) return;
+    // At rest (zoomMin > 1, centred): stay at rest in the new layout. The photo point
+    // at the centre would differ when the photo box is cropped (16:9 box, 4:3 photo)
+    const wasAtReset = !isEmptyBox(this.box) && this.isAtReset();
     const old = this.box;
+    const oldContent = this.contentSize;
+    const content = this.measureContent();
     this.box = box;
+    this.contentSize = content;
 
-    if (sameBox(box, old)) return;
+    // Both photo box sizes known: map the view by the photo. Otherwise (not tracked,
+    // or no layout) there is no old photo size to map from: map by the viewport,
+    // which keeps the view as it was while the viewport stays the same.
+    const photo = oldContent && content ? { from: oldContent, to: content } : null;
+    const sameContent = !photo || sameSize(photo.from, photo.to);
+    if (sameBox(box, old) && sameContent) return;
     // Unzoomed, or only the offset / container size changed: the transform stays,
     // only what the clip edge maps to changes
-    if ((box.width === old.width && box.height === old.height) || (this.zoomLevel <= 1 && !this.isPanned())) {
+    if ((box.width === old.width && box.height === old.height && sameContent) || (this.zoomLevel <= 1 && !this.isPanned())) {
       this.onTransformChange?.('resize');
       return;
     }
 
-    // Pan is in viewport px: scale it with the viewport (the photo), not the container
-    if (isEmptyBox(old)) {
-      this.centrePan(); // first real layout (zoomMin > 1 started without one)
+    if (isEmptyBox(old) || wasAtReset) {
+      this.centrePan(); // first real layout (zoomMin > 1 started without one), or at rest
     } else {
-      this.panX *= box.width / old.width;
-      this.panY *= box.height / old.height;
+      // Photo point at the centre of the visible area, in photo fractions. The photo
+      // box can be taller than the viewport (a fixed-height host box crops it), so
+      // scaling pan by the viewport ratio would move this point vertically.
+      const { from, to } = photo ?? { from: old, to: box };
+      const z = this.zoomLevel;
+      const fx = (old.width / 2 - this.panX) / (z * from.width);
+      const fy = (old.height / 2 - this.panY) / (z * from.height);
+      this.panX = box.width / 2 - fx * z * to.width;
+      this.panY = box.height / 2 - fy * z * to.height;
     }
     this.clampPan();
     this.applyTransform(false, 'resize');
@@ -125,7 +191,13 @@ export class ZoomPanController {
   }
 
   setZoom(level: number, centerX?: number, centerY?: number): void {
-    const clamped = Math.max(this.config.zoomMin, Math.min(this.config.zoomMax, level));
+    if (!Number.isFinite(level)) return; // NaN would break the transform for good
+    const { zoomMin, zoomMax } = this.config;
+    let clamped = Math.max(zoomMin, Math.min(zoomMax, level));
+    // Float drift from repeated wheel steps (×1.1 / ×0.9): land exactly on a limit,
+    // so isAtReset() agrees with the buttons, which compare with a tolerance
+    if (Math.abs(clamped - zoomMin) < LIMIT_EPSILON) clamped = zoomMin;
+    else if (Math.abs(clamped - zoomMax) < LIMIT_EPSILON) clamped = zoomMax;
     if (clamped === this.zoomLevel) return;
 
     const oldZoom = this.zoomLevel;

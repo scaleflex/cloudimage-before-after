@@ -465,7 +465,9 @@ kbd {
 .demo-viewer--hero {
   max-width: 940px;
   margin: 0 auto;
-  aspect-ratio: 16 / 9;
+  /* = the kitchen photos (800×600): reserves the height before they load and
+     shows the whole photo, like fullscreen (16:9 cropped its bottom quarter) */
+  aspect-ratio: 4 / 3;
   box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3), 0 0 0 1px rgba(255, 255, 255, 0.06), 0 0 80px rgba(21, 91, 205, 0.1);
   --ci-before-after-border-radius: var(--sf-radius);
 }

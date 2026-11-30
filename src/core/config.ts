@@ -112,7 +112,10 @@ export function resolveConfig(config: CIBeforeAfterConfig): ResolvedConfig {
     zoomControls: config.zoomControls ?? (zoom ? DEFAULTS.zoomControls : false),
     zoomControlsPosition: validateEnumWithDefault(config.zoomControlsPosition, VALID_ZOOM_POSITIONS, DEFAULTS.zoomControlsPosition, 'zoomControlsPosition'),
     scrollHint: config.scrollHint ?? (zoom ? DEFAULTS.scrollHint : false),
-    scrollHintText: config.scrollHintText || DEFAULTS.scrollHintText,
+    // Untyped (UMD / data attribute) callers can pass anything: only a non-empty string
+    scrollHintText: typeof config.scrollHintText === 'string' && config.scrollHintText
+      ? config.scrollHintText
+      : DEFAULTS.scrollHintText,
     keyboardStep: Math.max(0.5, config.keyboardStep ?? DEFAULTS.keyboardStep),
     keyboardLargeStep: Math.max(1, config.keyboardLargeStep ?? DEFAULTS.keyboardLargeStep),
     onSlide: config.onSlide,

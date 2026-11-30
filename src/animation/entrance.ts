@@ -12,6 +12,8 @@ export class EntranceAnimation {
     private easing: string,
     private animateOnce: boolean,
     private onAnimate: (skipTransition: boolean) => void,
+    /** animateOnce: false — put the handle back at the start before a replay */
+    private onReplay?: () => void,
   ) {
     this.observe();
   }
@@ -36,6 +38,7 @@ export class EntranceAnimation {
   }
 
   private play(): void {
+    if (this.hasPlayed) this.onReplay?.();
     this.hasPlayed = true;
     this.isAnimating = true;
 

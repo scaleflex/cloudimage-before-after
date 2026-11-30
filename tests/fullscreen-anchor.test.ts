@@ -311,6 +311,21 @@ describe('divider keeps its photo point across fullscreen', () => {
     instance.destroy();
   });
 
+  it('turning fullscreenButton off right after a switch cancels its pending restore', async () => {
+    const instance = create();
+    instance.setPosition(35);
+
+    layout('fullscreen');
+    fsElement = host;
+    document.dispatchEvent(new Event('fullscreenchange'));
+    instance.update({ fullscreenButton: false }); // before the restore frames run
+    await frames();
+    await frames();
+
+    expect(instance.getPosition()).toBeCloseTo(35, 5);
+    instance.destroy();
+  });
+
   it('resizes that trail a fullscreen switch restore the photo point again', async () => {
     const roCallbacks: ResizeObserverCallback[] = [];
     const OriginalRO = globalThis.ResizeObserver;

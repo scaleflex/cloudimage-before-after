@@ -94,6 +94,22 @@ describe('Integration tests', () => {
       instance.destroy();
     });
 
+    it('update() that does not move the divider does not fire onSlide', () => {
+      const onSlide = vi.fn();
+      const instance = createInstance({ onSlide });
+      onSlide.mockClear();
+
+      instance.update({ theme: 'dark' });
+      instance.update({ orientation: 'vertical' });
+      expect(onSlide).not.toHaveBeenCalled();
+
+      instance.update({ initialPosition: 20 });
+      expect(onSlide).toHaveBeenCalledTimes(1);
+      expect(onSlide).toHaveBeenCalledWith(20);
+
+      instance.destroy();
+    });
+
     it('should preserve callbacks when updating visual properties', () => {
       const onSlide = vi.fn();
       const instance = createInstance({ onSlide });

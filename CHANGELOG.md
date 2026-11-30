@@ -17,7 +17,17 @@
 - Clicks in the gaps between the zoom buttons no longer reach the photo (no slide, zoom toggle or pan)
 - `mode: 'click'`: releasing a pan no longer moves the divider to the release point
 - Fullscreen: a custom `aspectRatio` or host padding no longer puts bars inside the photo
-- Fullscreen + zoom: the zoomed photo is clipped to its own box (new `.ci-before-after-frame` element around the viewport) instead of spilling into the black bars, so the divider no longer ends up on a photo point that is off-screen after exiting
+- Fullscreen + zoom: the zoomed photo is clipped to its own box (new `.ci-before-after-frame` element around the viewport) instead of spilling into the black bars, so the divider no longer ends up on a photo point that is off-screen after exiting. Custom CSS with a child selector such as `.ci-before-after-container > .ci-before-after-viewport` needs the frame in between (or a descendant selector)
+- Vertical orientation in a container with a fixed height that differs from the photo's: the clip edge now matches the divider (it was off by the cropped part, e.g. 70px in a 529px box with a 705px photo), with zoom on or off
+- `aspectRatio` is kept after the images load; before, the before image's own ratio replaced it. Without `aspectRatio` the ratio still comes from the before image, also after `update({ aspectRatio: undefined })`
+- A non-string `scrollHintText` (e.g. from the UMD build) falls back to the default text instead of throwing
+- Zoom + fullscreen in a fixed-height container shorter than the photo (e.g. a 16:9 box with a 4:3 photo): entering/exiting fullscreen keeps the same photo point in the centre of the view; before, the zoomed view jumped vertically
+- `zoomMin > 1` at rest in such a container: entering/exiting fullscreen keeps the view centred and the reset button disabled (it was off-centre with reset active)
+- After `update({ beforeSrc })` with an image that fails to load, fullscreen no longer uses the previous photo's ratio
+- `animateOnce: false`: each replay starts again from `animate.from` (the handle stayed where it was, so nothing moved)
+- `update()` that does not move the divider no longer fires `onSlide` (e.g. React re-renders, theme changes); a changed `initialPosition` still does
+- `setZoom()` ignores `NaN` / `Infinity` instead of breaking the transform
+- The click that ends a mouse pan is stopped at the slider (capture phase), so page-level click listeners do not get it either
 
 ### Features
 

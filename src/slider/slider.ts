@@ -15,6 +15,12 @@ export interface ClipZoomInfo {
   viewportHeight?: number;
   viewportX?: number;
   viewportY?: number;
+  /**
+   * Untransformed size of the clip element (the photo box). It can be larger than
+   * the viewport: a fixed-height container crops a taller photo. Defaults to the viewport.
+   */
+  clipWidth?: number;
+  clipHeight?: number;
 }
 
 export function updateClipPath(
@@ -31,9 +37,10 @@ export function updateClipPath(
     const viewport = (horizontal ? zoom.viewportWidth : zoom.viewportHeight) ?? container;
     const offset = (horizontal ? zoom.viewportX : zoom.viewportY) ?? 0;
     const pan = horizontal ? zoom.panX : zoom.panY;
+    const clip = (horizontal ? zoom.clipWidth : zoom.clipHeight) || viewport;
     // divider px in the container → viewport-local, untransformed px → % of the clip
-    if (viewport > 0) {
-      adjusted = ((position / 100) * container - offset - pan) / (zoom.level * viewport) * 100;
+    if (clip > 0) {
+      adjusted = ((position / 100) * container - offset - pan) / (zoom.level * clip) * 100;
       adjusted = Math.max(0, Math.min(100, adjusted));
     }
   }
