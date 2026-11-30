@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { ZoomPanController } from '../src/zoom/zoom-pan';
 import { measureViewportBox } from '../src/utils/viewport-box';
+import { isControlTarget } from '../src/utils/events';
 import { CIBeforeAfterCore } from '../src/core/ci-before-after';
 import { resolveConfig } from '../src/core/config';
 
@@ -146,6 +147,77 @@ describe('zoom inside a letterboxed (fullscreen) viewport', () => {
     expect(box.x).toBeCloseTo(0, 6);
     expect(box.y).toBeCloseTo(355.7, 6);
     expect(box.containerHeight).toBeCloseTo(939.4, 6);
+  });
+
+  it('keeps the pan while the slider is hidden (display: none) and shown again', () => {
+    const zp = create();
+    zp.setZoom(2, VIEWPORT.w / 2, VIEWPORT.h / 2);
+    zp.pan(-200, -100);
+    const before = zp.getPan();
+
+    define(viewport, { offsetWidth: 0, offsetHeight: 0, offsetLeft: 0, offsetTop: 0 });
+    container.getBoundingClientRect = () =>
+      ({ left: 0, top: 0, width: 0, height: 0, right: 0, bottom: 0, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
+    define(container, { clientWidth: 0, clientHeight: 0 });
+    fireResize();
+    expect(zp.getPan()).toEqual(before);
+
+    letterbox(container, viewport);
+    fireResize();
+    expect(zp.getPan()).toEqual(before);
+    zp.destroy();
+  });
+
+  it('works in layout px under a scaled ancestor (e.g. a modal opening at scale 0.5)', () => {
+    // Layout 684×228 at top 356, rendered at half size
+    container.getBoundingClientRect = () =>
+      ({ left: 0, top: 0, width: 342, height: 469.5, right: 342, bottom: 469.5, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
+    define(container, { offsetWidth: 684, offsetHeight: 939 });
+    viewport.getBoundingClientRect = () =>
+      ({ left: 0, top: 178, width: 342, height: 114, right: 342, bottom: 292, x: 0, y: 178, toJSON: () => ({}) }) as DOMRect;
+    const box = measureViewportBox(viewport, container);
+    expect(box.width).toBeCloseTo(684, 6);
+    expect(box.height).toBeCloseTo(228, 6);
+    expect(box.y).toBeCloseTo(356, 6);
+
+    const zp = create();
+    zp.setZoom(2, 342, 114);
+    zp.pan(-10_000, 0);
+    expect(zp.getPan().x).toBeCloseTo(-684, 6); // the whole zoomed photo is reachable
+    // A screen point maps to layout px: (100, 178 + 50) on screen = (200, 100) in the photo
+    expect(zp.toLocal(100, 228)).toEqual({ x: 200, y: 100 });
+    zp.destroy();
+  });
+
+  it('the gap between zoom buttons counts as a control, not the photo', () => {
+    const panel = document.createElement('div');
+    panel.className = 'ci-before-after-zoom-controls';
+    container.appendChild(panel);
+    const e = new MouseEvent('dblclick', { bubbles: true });
+    Object.defineProperty(e, 'target', { value: panel });
+    expect(isControlTarget(e, container)).toBe(true);
+  });
+
+  it('zoomMin > 1 starts at the minimum, centred, and reset has nothing to do', () => {
+    const zp = new ZoomPanController(viewport, container, resolveConfig({ beforeSrc: 'b', afterSrc: 'a', zoom: true, zoomMin: 2, zoomMax: 8 }));
+    expect(zp.getZoom()).toBe(2);
+    expect(zp.getPan()).toEqual({ x: -VIEWPORT.w / 2, y: -VIEWPORT.h / 2 });
+    expect(zp.isAtReset()).toBe(true);
+    zp.pan(-50, 0);
+    expect(zp.isAtReset()).toBe(false);
+    zp.resetZoom();
+    expect(zp.getPan()).toEqual({ x: -VIEWPORT.w / 2, y: -VIEWPORT.h / 2 });
+    zp.destroy();
+  });
+
+  it('an update() that changes nothing does not cut a running zoom transition short', () => {
+    const config = resolveConfig({ beforeSrc: 'b', afterSrc: 'a', zoom: true, zoomMax: 8 });
+    const zp = new ZoomPanController(viewport, container, config);
+    zp.zoomIn();
+    expect(viewport.style.transition).toContain('transform');
+    zp.updateConfig({ ...config });
+    expect(viewport.style.transition).toContain('transform');
+    zp.destroy();
   });
 
   it('double-click zooms around the clicked photo point', () => {

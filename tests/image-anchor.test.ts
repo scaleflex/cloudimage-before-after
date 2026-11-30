@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   positionToImageFraction,
   imageFractionToPosition,
+  splitObjectPosition,
   type AnchorGeometry,
 } from '../src/utils/image-anchor';
 
@@ -67,5 +68,21 @@ describe('image anchor geometry', () => {
       const g = { ...fullscreen, objectFit, zoom: 1.7, pan: -300 };
       expect(imageFractionToPosition(positionToImageFraction(42, g), g)).toBeCloseTo(42);
     }
+  });
+
+  it('splits a computed object-position with calc() into two components', () => {
+    expect(splitObjectPosition('calc(100% - 10px) 0%')).toEqual(['calc(100% - 10px)', '0%']);
+    expect(splitObjectPosition('50% 50%')).toEqual(['50%', '50%']);
+    expect(splitObjectPosition('')).toEqual(['50%', '50%']);
+  });
+
+  it('resolves calc(P% - Npx) object-position (e.g. `right 10px`)', () => {
+    // cover, 200×150 photo in a 940×1000 box → photo 1333.3px wide, 393.3px free (negative)
+    const g: AnchorGeometry = {
+      ...normal, boxCross: 1000, objectPosition: 'calc(100% - 10px)',
+    };
+    const size = 200 * (1000 / 150);
+    const start = (940 - size) * 1 - 10;
+    expect(positionToImageFraction(50, g)).toBeCloseTo((470 - start) / size, 6);
   });
 });

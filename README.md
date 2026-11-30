@@ -106,6 +106,8 @@ const viewer = new CIBeforeAfter('#slider', {
 <script>CIBeforeAfter.autoInit();</script>
 ```
 
+Every config option has a `data-ci-before-after-*` attribute (except callbacks). See the full list in [SPECS.md](./SPECS.md#c-data-attribute-reference).
+
 ## API Reference
 
 ### Constructor
@@ -132,9 +134,9 @@ new CIBeforeAfter(element: HTMLElement | string, config: CIBeforeAfterConfig)
 | `zoom` | `boolean` | `false` | Enable zoom & pan |
 | `zoomMax` | `number` | `4` | Maximum zoom level |
 | `zoomMin` | `number` | `1` | Minimum zoom level |
-| `zoomControls` | `boolean` | `true` | Show zoom control buttons |
+| `zoomControls` | `boolean` | `true` when `zoom` is on, else `false` | Show zoom control buttons |
 | `zoomControlsPosition` | `string` | `'bottom-right'` | Zoom controls position (`top-left`, `top-center`, `top-right`, `bottom-left`, `bottom-center`, `bottom-right`) |
-| `scrollHint` | `boolean` | `true` | Show scroll hint when zoomed |
+| `scrollHint` | `boolean` | `true` when `zoom` is on, else `false` | Show a hint when the user scrolls over the slider without Ctrl/⌘ |
 | `scrollHintText` | `string` | `'{modifier} + scroll or pinch to zoom'` | Scroll hint text (for translation); `{modifier}` becomes ⌘ on Mac, Ctrl elsewhere; empty string = default |
 | `animate` | `boolean \| AnimateConfig` | `false` | Entrance animation |
 | `animateOnce` | `boolean` | `true` | Animate only on first view |
@@ -142,6 +144,7 @@ new CIBeforeAfter(element: HTMLElement | string, config: CIBeforeAfterConfig)
 | `lazyLoad` | `boolean` | `true` | Lazy load images |
 | `keyboardStep` | `number` | `1` | Arrow key step (%) |
 | `keyboardLargeStep` | `number` | `10` | Shift+Arrow step (%) |
+| `aspectRatio` | `string` | — | Container aspect ratio in CSS format, e.g. `'16 / 9'`; without it the ratio comes from the before image |
 | `onSlide` | `(position: number) => void` | — | Position change callback |
 | `onZoom` | `(level: number) => void` | — | Zoom change callback |
 | `onFullscreenChange` | `(isFullscreen: boolean) => void` | — | Fullscreen callback |
@@ -242,13 +245,15 @@ All visuals are customizable via CSS variables:
 .my-viewer {
   --ci-before-after-border-radius: 12px;
   --ci-before-after-handle-color: #0058a3;
-  --ci-before-after-handle-size: 44px;
-  --ci-before-after-handle-border: 2px solid white;
+  --ci-before-after-grip-size: 44px;
+  --ci-before-after-grip-border: 2px solid white;
   --ci-before-after-label-bg: rgba(0, 0, 0, 0.6);
   --ci-before-after-label-color: #fff;
-  --ci-before-after-label-radius: 4px;
+  --ci-before-after-label-border-radius: 4px;
 }
 ```
+
+The full list of CSS variables is in [SPECS.md](./SPECS.md#52-css-variables-primary-theming-mechanism).
 
 Set `theme: 'dark'` for the built-in dark theme.
 
@@ -259,7 +264,7 @@ Set `theme: 'dark'` for the built-in dark theme.
 - `Shift + Arrow` moves in larger steps
 - `Home` / `End` jump to 0% / 100%
 - `+` / `-` / `0` control zoom
-- `Escape` exits fullscreen
+- `Escape` exits fullscreen (native browser behaviour)
 - `prefers-reduced-motion` disables animations
 - Before/after images have configurable alt text
 

@@ -56,14 +56,45 @@ function contentRect(g: AnchorGeometry): { start: number; size: number } {
   }
 
   const free = boxMain - size;
-  const pos = g.objectPosition.trim();
-  let start: number;
-  if (pos in KEYWORD_FRACTION) start = free * KEYWORD_FRACTION[pos];
-  else if (pos.endsWith('%')) start = free * (parseFloat(pos) / 100);
-  else if (pos.endsWith('px')) start = parseFloat(pos);
-  else start = free / 2;
-
+  const start = resolvePosition(g.objectPosition.trim(), free);
   return { start: Number.isFinite(start) ? start : free / 2, size };
+}
+
+/**
+ * One object-position component → offset in px. Handles keywords, `%`, `px` and
+ * the computed `calc(P% ± Npx)` form browsers return for e.g. `right 10px`.
+ */
+function resolvePosition(pos: string, free: number): number {
+  if (Object.prototype.hasOwnProperty.call(KEYWORD_FRACTION, pos)) return free * KEYWORD_FRACTION[pos];
+  const calc = pos.match(/^calc\((.*)\)$/i);
+  // "a + -b" → "a-b", so every term carries exactly one sign
+  const expr = (calc ? calc[1] : pos).replace(/\s+/g, '').replace(/\+-|-\+/g, '-').replace(/--/g, '+');
+  const terms = expr.match(/[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?(?:%|px)/gi);
+  if (!terms || terms.join('') !== expr) return NaN;
+  return terms.reduce((sum, t) => sum + (t.endsWith('%') ? free * (parseFloat(t) / 100) : parseFloat(t)), 0);
+}
+
+/**
+ * Computed `object-position` → [x, y] components. Splits on top-level spaces
+ * only, so `calc(100% - 10px) 0%` stays two components.
+ */
+export function splitObjectPosition(value: string | undefined): [string, string] {
+  const parts: string[] = [];
+  let depth = 0;
+  let current = '';
+  for (const ch of (value || '').trim()) {
+    if (ch === '(') depth++;
+    if (ch === ')') depth--;
+    if (/\s/.test(ch) && depth === 0) {
+      if (current) parts.push(current);
+      current = '';
+    } else {
+      current += ch;
+    }
+  }
+  if (current) parts.push(current);
+  const x = parts[0] ?? '50%';
+  return [x, parts[1] ?? x];
 }
 
 export function isUsableGeometry(g: AnchorGeometry): boolean {

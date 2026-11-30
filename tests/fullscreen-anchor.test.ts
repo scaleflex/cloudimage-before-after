@@ -209,10 +209,134 @@ describe('divider keeps its photo point across fullscreen', () => {
       window.dispatchEvent(new MouseEvent('mousemove', { clientX: x, clientY: 10 }));
       await new Promise<void>((r) => requestAnimationFrame(() => r()));
     }
-    expect(measures()).toBe(before); // no forced layout while dragging
+    // The layout is measured at most once (then cached), not on every move
+    expect(measures() - before).toBeLessThanOrEqual(1);
+    const afterMoves = measures();
 
     window.dispatchEvent(new MouseEvent('mouseup'));
-    expect(measures()).toBe(before + 1); // measured once when the drag ends
+    expect(measures()).toBe(afterMoves);
     instance.destroy();
+  });
+
+  it('a click/key/API move during the restore window wins over the restore', async () => {
+    const instance = create();
+    instance.setPosition(35);
+
+    layout('fullscreen');
+    fsElement = host;
+    document.dispatchEvent(new Event('fullscreenchange'));
+    instance.setPosition(70); // before the restore frames run
+    await frames();
+    await frames();
+
+    expect(instance.getPosition()).toBeCloseTo(70, 5);
+    instance.destroy();
+  });
+
+  it('grabbing the handle (without moving yet) during the switch cancels the restore', async () => {
+    const instance = create();
+    instance.setPosition(35);
+
+    layout('fullscreen');
+    fsElement = host;
+    document.dispatchEvent(new Event('fullscreenchange'));
+    const handle = host.querySelector('.ci-before-after-handle') as HTMLElement;
+    handle.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    await frames();
+    await frames();
+
+    expect(instance.getPosition()).toBeCloseTo(35, 5); // not moved under the held pointer
+    window.dispatchEvent(new MouseEvent('mouseup'));
+    instance.destroy();
+  });
+
+  it('a drag released inside the restore window keeps its position', async () => {
+    host.getBoundingClientRect = () =>
+      ({ left: 0, top: 0, width: 1690, height: 939, right: 1690, bottom: 939, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
+    const instance = create();
+    instance.setPosition(35);
+
+    layout('fullscreen');
+    fsElement = host;
+    document.dispatchEvent(new Event('fullscreenchange'));
+    drag(1690 * 0.6);
+    window.dispatchEvent(new MouseEvent('mouseup')); // released before the restore frames
+    await frames();
+    await frames();
+
+    expect(instance.getPosition()).toBeCloseTo(60, 0);
+    instance.destroy();
+  });
+
+  it('hover moves right before leaving fullscreen (e.g. Esc) are not lost', async () => {
+    const instance = create({ mode: 'hover' });
+    await switchFullscreen(true);
+    host.getBoundingClientRect = () =>
+      ({ left: 0, top: 0, width: 1690, height: 939, right: 1690, bottom: 939, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
+    // pointer over 20% of the photo (219px bar + 20% of 1252px)
+    host.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 219 + 0.2 * 1252, clientY: 400 }));
+    await new Promise<void>((r) => requestAnimationFrame(() => r())); // hover applies on the next frame
+
+    await switchFullscreen(false); // right away, no time for a debounce
+
+    expect(instance.getPosition()).toBeCloseTo(20, 1);
+    instance.destroy();
+  });
+
+  it('keeps the photo point when a restore had to clamp the position', async () => {
+    const instance = create({ orientation: 'vertical' });
+    await switchFullscreen(true);
+    instance.setPosition(90); // 90% of the photo height, cropped away outside fullscreen
+
+    await switchFullscreen(false);
+    expect(instance.getPosition()).toBe(100); // clamped
+    await switchFullscreen(true);
+
+    expect(instance.getPosition()).toBeCloseTo(90, 1); // back on the same photo point
+    instance.destroy();
+  });
+
+  it('turning fullscreenButton off while in fullscreen keeps the position', async () => {
+    const instance = create();
+    instance.setPosition(35);
+    await switchFullscreen(true);
+    const inFullscreen = instance.getPosition();
+
+    instance.update({ fullscreenButton: false });
+    layout('normal');
+    fsElement = null;
+    await frames();
+
+    expect(instance.getPosition()).toBeCloseTo(inFullscreen, 5);
+    instance.destroy();
+  });
+
+  it('resizes that trail a fullscreen switch restore the photo point again', async () => {
+    const roCallbacks: ResizeObserverCallback[] = [];
+    const OriginalRO = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = class {
+      constructor(cb: ResizeObserverCallback) { roCallbacks.push(cb); }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver;
+    try {
+      const instance = create();
+      instance.setPosition(35);
+      await switchFullscreen(true);
+
+      // The window is still growing (e.g. Safari's fullscreen animation): wider container
+      const img = host.querySelector('.ci-before-after-before') as HTMLImageElement;
+      define(host, { clientWidth: 1800, clientHeight: 939 });
+      define(img, { offsetWidth: 1800, offsetHeight: 939 });
+      roCallbacks.forEach((cb) => cb([], {} as ResizeObserver));
+      await frames();
+
+      // photo 1252px wide centred in 1800 → 274px bars; still 35% of the photo
+      expect(instance.getPosition()).toBeCloseTo(((274 + 0.35 * 1252) / 1800) * 100, 1);
+      instance.destroy();
+    } finally {
+      globalThis.ResizeObserver = OriginalRO;
+    }
   });
 });

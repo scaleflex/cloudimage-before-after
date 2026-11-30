@@ -217,8 +217,10 @@ export function parseDataAttributes(el: HTMLElement): CIBeforeAfterConfig {
   const animateEasing = get('animate-easing');
   const animateFrom = getNum('animate-from');
 
-  if (animateAttr === false) {
-    // An explicit "false" wins over the timing/start sub-attributes
+  if (get('animate') === 'false') {
+    // An explicit "false" wins over the timing/start sub-attributes. Any other value
+    // (a bare attribute, "1") does not cancel them — though on its own, without
+    // sub-attributes, only "true" enables the animation
     config.animate = false;
   } else if (
     animateDuration !== undefined || animateDelay !== undefined || animateFrom !== undefined

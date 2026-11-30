@@ -27,9 +27,21 @@ const IDENTITY: RenderedTransform = { zoom: 1, panX: 0, panY: 0 };
 const EPSILON = 0.5;
 
 /**
+ * Screen px per layout px of the container: not 1 when an ancestor is scaled
+ * (`transform: scale()`, e.g. a modal's opening animation, or CSS `zoom`).
+ * Near-1 values are treated as 1, so rounding of offsetWidth does not cost
+ * sub-pixel precision.
+ */
+export function getLayoutScale(container: HTMLElement, rect = container.getBoundingClientRect()): { x: number; y: number } {
+  const sx = container.offsetWidth > 0 && rect.width > 0 ? rect.width / container.offsetWidth : 1;
+  const sy = container.offsetHeight > 0 && rect.height > 0 ? rect.height / container.offsetHeight : 1;
+  return { x: Math.abs(sx - 1) < 0.01 ? 1 : sx, y: Math.abs(sy - 1) < 0.01 ? 1 : sy };
+}
+
+/**
  * Layout reads — call on resize, not per frame. Uses the rendered rects with the
- * transform taken out, so sizes and offsets keep their sub-pixel precision
- * (offset* values are rounded to whole pixels).
+ * transform (and any ancestor scale) taken out, so values are layout px with
+ * sub-pixel precision (offset* values are rounded to whole pixels).
  */
 export function measureViewportBox(
   viewport: HTMLElement,
@@ -37,21 +49,22 @@ export function measureViewportBox(
   rendered: RenderedTransform = IDENTITY,
 ): ViewportBox {
   const cRect = container.getBoundingClientRect();
+  const scale = getLayoutScale(container, cRect);
   // Padding box: the rect minus borders (and a scrollbar, if any)
   const frameX = container.offsetWidth ? container.offsetWidth - container.clientWidth : 0;
   const frameY = container.offsetHeight ? container.offsetHeight - container.clientHeight : 0;
-  const containerWidth = cRect.width - frameX || container.clientWidth;
-  const containerHeight = cRect.height - frameY || container.clientHeight;
+  const containerWidth = cRect.width / scale.x - frameX || container.clientWidth;
+  const containerHeight = cRect.height / scale.y - frameY || container.clientHeight;
   const borderLeft = container.clientLeft || 0;
   const borderTop = container.clientTop || 0;
 
   const vRect = viewport.getBoundingClientRect();
   if (vRect.width > 0 && vRect.height > 0 && rendered.zoom > 0) {
     return {
-      width: vRect.width / rendered.zoom,
-      height: vRect.height / rendered.zoom,
-      x: vRect.left - cRect.left - borderLeft - rendered.panX,
-      y: vRect.top - cRect.top - borderTop - rendered.panY,
+      width: vRect.width / scale.x / rendered.zoom,
+      height: vRect.height / scale.y / rendered.zoom,
+      x: (vRect.left - cRect.left) / scale.x - borderLeft - rendered.panX,
+      y: (vRect.top - cRect.top) / scale.y - borderTop - rendered.panY,
       containerWidth,
       containerHeight,
     };
@@ -69,6 +82,11 @@ export function measureViewportBox(
   }
   // Viewport not laid out yet: it fills the container
   return { width: containerWidth, height: containerHeight, x: 0, y: 0, containerWidth, containerHeight };
+}
+
+/** A hidden (display: none) or not yet laid out element measures 0. */
+export function isEmptyBox(box: ViewportBox): boolean {
+  return !(box.width > 0 && box.height > 0);
 }
 
 export function boxFillsContainer(box: ViewportBox): boolean {

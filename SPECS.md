@@ -196,6 +196,9 @@ interface CIBeforeAfterConfig {
   /** Step size for Shift+arrow keyboard navigation as percentage (default: 10) */
   keyboardLargeStep?: number;
 
+  /** Container aspect ratio in CSS `aspect-ratio` format, e.g. '16 / 9' (default: taken from the before image once loaded) */
+  aspectRatio?: string;
+
   /** Called when slider position changes */
   onSlide?: (position: number) => void;
 
@@ -369,6 +372,7 @@ CIBeforeAfter.autoInit(root?: HTMLElement): CIBeforeAfterInstance[];
 | `data-ci-before-after-scroll-hint-text` | `scrollHintText` | `string` |
 | `data-ci-before-after-keyboard-step` | `keyboardStep` | `string -> number` |
 | `data-ci-before-after-keyboard-large-step` | `keyboardLargeStep` | `string -> number` |
+| `data-ci-before-after-aspect-ratio` | `aspectRatio` | `string` |
 | `data-ci-before-after-ci-token` | `cloudimage.token` | `string` |
 | `data-ci-before-after-ci-api-version` | `cloudimage.apiVersion` | `string` |
 | `data-ci-before-after-ci-domain` | `cloudimage.domain` | `string` |
@@ -411,7 +415,7 @@ The position value maps directly to the `clip-path: inset()` value applied to th
 }
 ```
 
-The handle element is positioned using `left: 50%` (horizontal) or `top: 50%` (vertical) via CSS custom property `--ci-before-after-position`.
+The handle element is positioned with an inline `left: <position>%` (horizontal) or `top: <position>%` (vertical) style.
 
 ### 4.2 Internal State
 
@@ -649,12 +653,12 @@ While a zoom transition runs, the clip-path boundary is recomputed every animati
 
 ### 6.3 Zoom Constraints
 
-- **Min zoom:** 1 (default) — configurable via `zoomMin`
+- **Min zoom:** 1 (default) — configurable via `zoomMin`; with `zoomMin > 1` the slider starts at that level, centred (also when `zoomMin` is raised via `update()`), and reset returns there (centred). The photo is zoomed even at rest, so one-finger drag and mouse drag pan it (touch scrolling of the page is not available over the photo); the plain-wheel scroll hint is still shown at rest
 - **Max zoom:** 4 (default) — configurable via `zoomMax`
 - **Pan boundaries:** The images cannot be panned beyond their edges
 - **Smooth transitions:** Zoom level changes animate with `transition: transform 300ms ease`
-- **Resize:** When the photo area resizes while zoomed (e.g. entering/exiting fullscreen), the pan offset is scaled by the size ratio and re-clamped, so the same part of the image stays in view
-- **Zoom works in the photo's own box:** in fullscreen the viewport is sized to the photo (`width: min(100%, 100vh × ratio)`, where `--ci-before-after-ratio` is the photo's natural width / height, set on the viewport once it loads) and centred, so it can be narrower or shorter than the container (portrait photos on a landscape screen, wide photos, portrait/mobile screens). Zoom centre (`+`/`-`), wheel/pinch/double-click focal points, pan limits and the clip edge are all computed against the viewport's untransformed box (its size and offset inside the container, measured with sub-pixel precision on resize only), so zoom stays on the photo and never pans into the bars. The clip edge uses the same box with zoom disabled, so the divider and the clip edge match in both orientations
+- **Resize:** When the photo area resizes while zoomed (e.g. entering/exiting fullscreen), the pan offset is scaled by the size ratio and re-clamped, so the same part of the image stays in view. A hidden slider (`display: none`, size 0) keeps its zoom and pan for when it is shown again
+- **Zoom works in the photo's own box:** in fullscreen the viewport is sized to the photo (`width: min(100%, 100vh × ratio)`, where `--ci-before-after-ratio` is the photo's natural width / height, set on the viewport once it loads) and centred, so it can be narrower or shorter than the container (portrait photos on a landscape screen, wide photos, portrait/mobile screens). Zoom centre (`+`/`-`), wheel/pinch/double-click focal points, pan limits and the clip edge are all computed against the viewport's untransformed box (its size and offset inside the container, measured with sub-pixel precision on resize only, in layout px even under a scaled ancestor such as a modal's opening animation), so zoom stays on the photo and never pans into the bars. The clip edge uses the same box with zoom disabled, so the divider and the clip edge match in both orientations
 
 ### 6.4 Interaction Priority During Zoom
 
@@ -689,7 +693,7 @@ Buttons: zoom in (`+`), zoom out (`-`), reset (`R`). Styled via `--ci-before-aft
 
 When zoom controls are positioned at `top-right`, the fullscreen button is automatically offset to avoid overlap.
 
-Buttons that would do nothing get `aria-disabled="true"` (dimmed, clicks ignored): `+` at `zoomMax`, `-` at `zoomMin`, reset when already at the reset level with no pan offset. `aria-disabled` is used instead of `disabled` so keyboard focus is not lost when a limit is reached.
+Buttons that would do nothing get `aria-disabled="true"` (dimmed, clicks ignored): `+` at `zoomMax`, `-` at `zoomMin`, reset when already at the reset level in its resting position (no pan offset; centred when `zoomMin > 1`). `aria-disabled` is used instead of `disabled` so keyboard focus is not lost when a limit is reached.
 
 Clicks on the zoom and fullscreen buttons never reach the container gestures (double-click zoom, click-mode slide, pan), and hover mode does not move the divider while the pointer is over them.
 
@@ -699,7 +703,7 @@ When `fullscreenButton` is enabled (default: `true`), a toggle button appears at
 
 - **Enter fullscreen:** Container expands to fill the viewport with a black background; images use `object-fit: contain` and `max-height: 100vh`
 - **Exit fullscreen:** Returns to normal layout
-- **Divider stays on the same photo point:** fullscreen switches `object-fit` (`cover` → `contain`) and resizes the container, so the same percentage would land on a different part of the photo. The slider remembers which photo point is under the divider and puts the divider back on it after each switch (works with zoom, both orientations and any `object-fit`/`object-position`). This is a layout change, not a user slide: **`onSlide` is not fired**; `getPosition()` returns the new percentage. A drag started during the switch wins over the restore
+- **Divider stays on the same photo point:** fullscreen switches `object-fit` (`cover` → `contain`) and resizes the container, so the same percentage would land on a different part of the photo. The slider remembers which photo point is under the divider and puts the divider back on it after each switch (works with zoom, both orientations, any `object-fit` and `object-position` given as keywords, `%`, `px` or `calc(% ± px)`). The photo point is tracked on every move (the layout is measured only when it changes), so leaving fullscreen with Esc right after a move is safe; resizes that trail the switch (e.g. Safari's fullscreen animation) restore it again. If the restored position has to be clamped to 0/100, the photo point is still kept for the next switch. This is a layout change, not a user slide: **`onSlide` is not fired**; `getPosition()` returns the new percentage. Any move during the switch (grabbing the handle, a click, a key, `setPosition()`) wins over the restore; `update()` (e.g. called from `onFullscreenChange` or by a React re-render) does not cancel it
 - **Icons:** Lucide `Maximize2` (enter) / `Minimize2` (exit) SVG icons
 - **ARIA:** `aria-label="Enter fullscreen"` / `"Exit fullscreen"`, `aria-pressed` tracks state
 - **Programmatic:** `instance.enterFullscreen()`, `instance.exitFullscreen()`, `instance.isFullscreen()`
@@ -1499,6 +1503,7 @@ All data attributes use the `data-ci-before-after-` prefix.
 | `data-ci-before-after-scroll-hint-text` | `string` | `config.scrollHintText` |
 | `data-ci-before-after-keyboard-step` | `number string` | `config.keyboardStep` |
 | `data-ci-before-after-keyboard-large-step` | `number string` | `config.keyboardLargeStep` |
+| `data-ci-before-after-aspect-ratio` | `string` | `config.aspectRatio` |
 | `data-ci-before-after-ci-token` | `string` | `config.cloudimage.token` |
 | `data-ci-before-after-ci-api-version` | `string` | `config.cloudimage.apiVersion` |
 | `data-ci-before-after-ci-domain` | `string` | `config.cloudimage.domain` |

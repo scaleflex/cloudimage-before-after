@@ -1,5 +1,6 @@
 import { EventManager, isControlTarget } from '../utils/events';
 import type { ZoomPanController } from './zoom-pan';
+import { getLayoutScale } from '../utils/viewport-box';
 
 const PAN_THRESHOLD = 3;
 
@@ -26,8 +27,8 @@ export class ZoomGestures {
     this.events.onNonPassive(this.container, 'wheel', (e: WheelEvent) => {
       if (e.ctrlKey || e.metaKey) {
         this.zoomPan.handleWheel(e);
-      } else if (this.zoomPan.getZoom() > 1) {
-        // Allow scroll pass-through when zoomed
+      } else if (this.zoomPan.getZoom() > this.zoomPan.getResetLevel()) {
+        // Allow scroll pass-through when zoomed in (at rest at zoomMin the hint still helps)
       } else {
         this.scrollHintCallback?.();
       }
@@ -82,6 +83,20 @@ export class ZoomGestures {
     }
   }
 
+  /** Pointer deltas are screen px; pan is layout px (differs under a scaled ancestor). */
+  private panBy(dx: number, dy: number): void {
+    const scale = getLayoutScale(this.container);
+    this.zoomPan.pan(dx / scale.x, dy / scale.y);
+  }
+
+  private swallowNextClick(): void {
+    const swallow = (e: Event) => e.stopPropagation();
+    // Capture phase on the container: runs before the slider's click listener
+    this.container.addEventListener('click', swallow, { capture: true, once: true });
+    // No click follows a release outside the container: don't eat a later one
+    setTimeout(() => this.container.removeEventListener('click', swallow, { capture: true }), 0);
+  }
+
   private startPan(clientX: number, clientY: number): void {
     this.cleanupWindowListeners();
     this.abortController = new AbortController();
@@ -108,10 +123,12 @@ export class ZoomGestures {
 
       this.lastPanX = e.clientX;
       this.lastPanY = e.clientY;
-      this.zoomPan.pan(dx, dy);
+      this.panBy(dx, dy);
     };
 
     const onMouseUp = () => {
+      // The click that ends a pan is not a click on the photo (click mode would move the divider)
+      if (this.isPanning) this.swallowNextClick();
       this.isPanning = false;
       this.container.style.cursor = '';
       this.cleanupWindowListeners();
@@ -138,7 +155,7 @@ export class ZoomGestures {
       const dy = touch.clientY - this.lastPanY;
       this.lastPanX = touch.clientX;
       this.lastPanY = touch.clientY;
-      this.zoomPan.pan(dx, dy);
+      this.panBy(dx, dy);
     };
 
     const onTouchEnd = () => {

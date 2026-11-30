@@ -159,6 +159,8 @@ export function initConfigurator(): void {
     if (typeof Prism !== 'undefined') Prism.highlightElement(codeEl!);
   }
 
+  let prevMode = state.mode;
+
   // Bind events
   controlsEl.addEventListener('change', (e) => {
     const target = e.target as HTMLInputElement | HTMLSelectElement;
@@ -193,6 +195,17 @@ export function initConfigurator(): void {
       return;
     }
 
+    // Hover left the divider wherever the pointer went out: back to Initial Position
+    if (key === 'mode' && prevMode === 'hover') {
+      updateSlider();
+      applyingConfig = true;
+      instance.setPosition(state.initialPosition);
+      applyingConfig = false;
+      prevMode = state.mode;
+      return;
+    }
+    prevMode = state.mode;
+
     // Other ranges were already applied on 'input'
     if (target.type === 'range') return;
 
@@ -215,6 +228,13 @@ export function initConfigurator(): void {
           return;
         }
         updateSlider();
+        // After a drag the library's initialPosition can still be the old value, so
+        // update() may see no change: move the divider explicitly
+        if (key === 'initialPosition' && state.mode !== 'hover') {
+          applyingConfig = true;
+          instance.setPosition(state.initialPosition);
+          applyingConfig = false;
+        }
       }
     }
   });
@@ -276,8 +296,8 @@ function generateCode(state: ConfigState): string {
 function select(label: string, key: string, options: string[][], disabled = false): string {
   const opts = options.map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
   return `<div class="control-group${disabled ? ' control-group--disabled' : ''}" data-control="${key}">
-    <label>${label}</label>
-    <select data-key="${key}"${disabled ? ' disabled' : ''}>${opts}</select>
+    <label for="cfg-${key}">${label}</label>
+    <select id="cfg-${key}" data-key="${key}"${disabled ? ' disabled' : ''}>${opts}</select>
   </div>`;
 }
 
@@ -310,7 +330,7 @@ function endDescription(to: number): string {
 
 function range(label: string, key: string, min: number, max: number, value: number): string {
   return `<div class="control-group" data-control="${key}">
-    <label>${label}: <span>${value}</span></label>
-    <input type="range" data-key="${key}" min="${min}" max="${max}" value="${value}" style="--value: ${value}" />
+    <label for="cfg-${key}">${label}: <span>${value}</span></label>
+    <input type="range" id="cfg-${key}" data-key="${key}" min="${min}" max="${max}" value="${value}" style="--value: ${value}" />
   </div>`;
 }

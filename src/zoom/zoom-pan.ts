@@ -1,9 +1,12 @@
 import type { ResolvedConfig } from '../core/types';
-import { measureViewportBox, sameBox, type ViewportBox } from '../utils/viewport-box';
+import { measureViewportBox, sameBox, isEmptyBox, getLayoutScale, type ViewportBox } from '../utils/viewport-box';
 
 export type { ViewportBox } from '../utils/viewport-box';
 
 const TRANSITION_MS = 300;
+
+/** 'resize': pan rescaled for a new layout; 'transform': zoom/pan changed. */
+export type TransformChangeReason = 'transform' | 'resize';
 
 export class ZoomPanController {
   private zoomLevel = 1;
@@ -14,7 +17,7 @@ export class ZoomPanController {
   private transitionEndCleanup: (() => void) | null = null;
   private resizeObserver: ResizeObserver | null = null;
 
-  private onTransformChange?: () => void;
+  private onTransformChange?: (reason: TransformChangeReason) => void;
   private onTransformFrame?: () => void;
   private frameId: number | null = null;
 
@@ -28,13 +31,19 @@ export class ZoomPanController {
     private container: HTMLElement,
     private config: ResolvedConfig,
     private onZoomChange?: (level: number) => void,
-    onTransformChange?: () => void,
+    onTransformChange?: (reason: TransformChangeReason) => void,
     onTransformFrame?: () => void,
   ) {
     this.onTransformChange = onTransformChange;
     this.onTransformFrame = onTransformFrame;
     this.box = this.measureBox();
     this.observeResize();
+    // zoomMin > 1: start at the minimum, centred, not below it at 1
+    if (this.getResetLevel() > 1) {
+      this.zoomLevel = this.getResetLevel();
+      this.centrePan();
+      this.applyTransform(false);
+    }
   }
 
   private observeResize(): void {
@@ -54,9 +63,10 @@ export class ZoomPanController {
   /** Client (viewport-of-the-page) coordinates → viewport-local, untransformed coordinates. */
   toLocal(clientX: number, clientY: number): { x: number; y: number } {
     const rect = this.container.getBoundingClientRect();
+    const scale = getLayoutScale(this.container, rect); // screen px → layout px under a scaled ancestor
     return {
-      x: clientX - rect.left - (this.container.clientLeft || 0) - this.box.x,
-      y: clientY - rect.top - (this.container.clientTop || 0) - this.box.y,
+      x: (clientX - rect.left) / scale.x - (this.container.clientLeft || 0) - this.box.x,
+      y: (clientY - rect.top) / scale.y - (this.container.clientTop || 0) - this.box.y,
     };
   }
 
@@ -71,6 +81,9 @@ export class ZoomPanController {
    * out of the smaller container, or off-center in the larger one.
    */
   private handleResize(box: ViewportBox): void {
+    // Hidden (display: none) or not laid out: keep the last real box, or the pan
+    // would be scaled to 0 and lost for good when the slider is shown again
+    if (isEmptyBox(box)) return;
     const old = this.box;
     this.box = box;
 
@@ -78,15 +91,19 @@ export class ZoomPanController {
     // Unzoomed, or only the offset / container size changed: the transform stays,
     // only what the clip edge maps to changes
     if ((box.width === old.width && box.height === old.height) || (this.zoomLevel <= 1 && !this.isPanned())) {
-      this.onTransformChange?.();
+      this.onTransformChange?.('resize');
       return;
     }
 
     // Pan is in viewport px: scale it with the viewport (the photo), not the container
-    if (old.width > 0) this.panX *= box.width / old.width;
-    if (old.height > 0) this.panY *= box.height / old.height;
+    if (isEmptyBox(old)) {
+      this.centrePan(); // first real layout (zoomMin > 1 started without one)
+    } else {
+      this.panX *= box.width / old.width;
+      this.panY *= box.height / old.height;
+    }
     this.clampPan();
-    this.applyTransform(false);
+    this.applyTransform(false, 'resize');
   }
 
   getZoom(): number {
@@ -142,14 +159,33 @@ export class ZoomPanController {
     return this.panX !== 0 || this.panY !== 0;
   }
 
+  /** True when at the reset level and in its resting pan (centred, or none at 1x). */
+  isAtReset(): boolean {
+    if (this.zoomLevel !== this.getResetLevel()) return false;
+    const c = this.centredPanFor(this.zoomLevel);
+    return Math.abs(this.panX - c.x) < 0.5 && Math.abs(this.panY - c.y) < 0.5;
+  }
+
   resetZoom(): void {
     // Nothing to reset: no transition (it would never end) and no onZoom, like setZoom
-    if (this.zoomLevel === this.getResetLevel() && !this.isPanned()) return;
+    if (this.isAtReset()) return;
+    const levelChanged = this.zoomLevel !== this.getResetLevel();
     this.zoomLevel = this.getResetLevel();
-    this.panX = 0;
-    this.panY = 0;
+    this.centrePan();
     this.applyTransform(true);
-    this.onZoomChange?.(this.zoomLevel);
+    if (levelChanged) this.onZoomChange?.(this.zoomLevel);
+  }
+
+  /** Pan that keeps the photo centred at `level` (0 at 1x). */
+  private centredPanFor(level: number): { x: number; y: number } {
+    return { x: (this.box.width * (1 - level)) / 2, y: (this.box.height * (1 - level)) / 2 };
+  }
+
+  private centrePan(): void {
+    const c = this.centredPanFor(this.zoomLevel);
+    this.panX = c.x;
+    this.panY = c.y;
+    this.clampPan();
   }
 
   getPan(): { x: number; y: number } {
@@ -193,13 +229,20 @@ export class ZoomPanController {
 
   updateConfig(config: ResolvedConfig): void {
     this.config = config;
+    const { zoomLevel, panX, panY } = this;
     // Re-clamp zoom level to new min/max bounds
     const clamped = Math.max(config.zoomMin, Math.min(config.zoomMax, this.zoomLevel));
     if (clamped !== this.zoomLevel) {
+      const raisedToMin = clamped > this.zoomLevel && clamped === this.getResetLevel();
       this.zoomLevel = clamped;
+      // Raised to a new zoomMin: rest centred there, like at start and after reset
+      if (raisedToMin) this.centrePan();
       this.onZoomChange?.(this.zoomLevel);
     }
     this.clampPan();
+    // Unchanged: don't touch the transform, so a running zoom transition is not cut
+    // short (e.g. React re-calling update() on every render with a new onZoom)
+    if (this.zoomLevel === zoomLevel && this.panX === panX && this.panY === panY) return;
     this.applyTransform(false);
   }
 
@@ -217,7 +260,7 @@ export class ZoomPanController {
     this.panY = Math.max(-maxPanY, Math.min(0, this.panY));
   }
 
-  private applyTransform(animate: boolean): void {
+  private applyTransform(animate: boolean, reason: TransformChangeReason = 'transform'): void {
     // Clean up previous transitionend listener to prevent accumulation
     if (this.transitionEndCleanup) {
       this.transitionEndCleanup();
@@ -253,7 +296,7 @@ export class ZoomPanController {
     this.viewport.style.transform =
       `translate(${this.panX}px, ${this.panY}px) scale(${this.zoomLevel})`;
 
-    this.onTransformChange?.();
+    this.onTransformChange?.(reason);
   }
 
   /** Follow the running transition frame by frame (see onTransformFrame). */

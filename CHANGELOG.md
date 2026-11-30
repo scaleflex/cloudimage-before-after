@@ -12,13 +12,29 @@
 - During zoom transitions the after-image no longer sticks out past the divider, and the zoom point no longer drifts mid-animation
 - Hover mode: pointing at a zoom/fullscreen button no longer moves the divider
 - Fullscreen with a photo that does not fill the screen (wide or portrait photos, portrait/mobile screens): the viewport is sized to the photo, zoom stays centred on the photo, wheel/pinch/double-click zoom around the pointed photo point, and panning no longer reaches the black bars; in vertical orientation the clip edge matches the divider (with zoom on or off)
-- An explicit `data-ci-before-after-animate="false"` now wins over `animate-duration` / `animate-delay` / `animate-easing` / `animate-from`
+- An explicit `data-ci-before-after-animate="false"` now wins over `animate-duration` / `animate-delay` / `animate-easing` / `animate-from` (a bare attribute or any other value does not)
+- Zoom: a slider hidden with `display: none` keeps its zoom and pan; zoom works correctly under a scaled ancestor (e.g. a modal opening with `scale()`); `zoomMin > 1` starts at that level, centred; an `update()` that changes nothing (e.g. React re-render) no longer cuts a zoom animation short
+- Clicks in the gaps between the zoom buttons no longer reach the photo (no slide, zoom toggle or pan)
+- `mode: 'click'`: releasing a pan no longer moves the divider to the release point
+- Fullscreen: a custom `aspectRatio` or host padding no longer puts bars inside the photo
 
 ### Features
 
 - `animate.from` (0–100) and `data-ci-before-after-animate-from`: start position of the entrance animation (#4)
 - `scrollHintText` and `data-ci-before-after-scroll-hint-text`: translatable scroll hint, `{modifier}` becomes ⌘ on Mac and Ctrl elsewhere (#5)
 - Zoom `+` / `-` / reset buttons get `aria-disabled="true"` when they would do nothing
+
+## v1.0.4
+
+### Changes
+
+- Package renamed from `js-cloudimage-before-after` to `@cloudimage/before-after`; dist files are now `before-after.*.js`, CDN URL is `https://cdn.cloudimage.io/before-after/<version>/before-after.min.js`
+
+## v1.0.3
+
+### Bug Fixes
+
+- Fix fullscreen viewport height
 
 ## v1.0.2
 

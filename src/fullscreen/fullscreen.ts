@@ -9,11 +9,9 @@ export class FullscreenManager {
   private events = new EventManager();
   private isActive = false;
 
-  /** @param onBeforeChange Called right before entering/exiting, while the old layout is still in place. */
   constructor(
     private container: HTMLElement,
     private onFullscreenChange?: (isFullscreen: boolean) => void,
-    private onBeforeChange?: () => void,
   ) {
     if (!supportsFullscreen()) return;
     this.createButton();
@@ -57,14 +55,12 @@ export class FullscreenManager {
 
   async enter(): Promise<void> {
     if (!supportsFullscreen()) return;
-    this.onBeforeChange?.();
     await requestFullscreen(this.container);
   }
 
   async exit(): Promise<void> {
     if (!supportsFullscreen()) return;
     if (getFullscreenElement() === this.container) {
-      this.onBeforeChange?.();
       await exitFullscreen();
     }
   }

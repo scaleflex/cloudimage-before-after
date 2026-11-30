@@ -30,6 +30,17 @@ describe('animate.from', () => {
       expect(resolveConfig(config).animateEnabled).toBe(true);
     });
 
+    it('a bare data-ci-before-after-animate (or "1") does not cancel the sub-attributes', () => {
+      for (const value of ['', '1', 'TRUE']) {
+        const el = document.createElement('div');
+        el.setAttribute('data-ci-before-after-before-src', '/before.jpg');
+        el.setAttribute('data-ci-before-after-after-src', '/after.jpg');
+        el.setAttribute('data-ci-before-after-animate', value);
+        el.setAttribute('data-ci-before-after-animate-duration', '500');
+        expect(resolveConfig(parseDataAttributes(el)).animateEnabled).toBe(true);
+      }
+    });
+
     it('an explicit data-ci-before-after-animate="false" wins over animate-from', () => {
       const el = document.createElement('div');
       el.setAttribute('data-ci-before-after-before-src', '/before.jpg');

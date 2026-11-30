@@ -1379,8 +1379,9 @@ p code {
 
 /* Ranges: no browser focus box; keyboard focus shows a ring around the thumb */
 .control-group input[type="range"]:focus { outline: none; }
-.control-group input[type="range"]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 4px rgba(21, 91, 205, 0.25); }
-.control-group input[type="range"]:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 4px rgba(21, 91, 205, 0.25); }
+/* Keyboard focus: white gap + solid blue ring (>= 3:1 against the white panel) */
+.control-group input[type="range"]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 2px #fff, 0 0 0 4px #155bcd; }
+.control-group input[type="range"]:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 2px #fff, 0 0 0 4px #155bcd; }
 
 /* Checkboxes: no black browser focus box; keyboard focus gets a soft ring like selects */
 .control-group input[type="checkbox"]:focus,

@@ -80,7 +80,8 @@ export function getPositionPercent(
 export function isControlTarget(e: Event, container: HTMLElement): boolean {
   const target = e.target;
   if (!(target instanceof Element)) return false;
-  // Only buttons rendered inside the slider — a host page wrapping it in a <button> must not disable gestures
-  const button = target.closest('button');
-  return button !== null && button !== container && container.contains(button);
+  // Only controls rendered inside the slider — a host page wrapping it in a <button> must not disable gestures.
+  // The zoom panel itself counts too: its gaps between buttons are not part of the photo.
+  const control = target.closest('button, .ci-before-after-zoom-controls');
+  return control !== null && control !== container && container.contains(control);
 }
