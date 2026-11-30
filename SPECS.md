@@ -447,11 +447,13 @@ interface SliderState {
 
 ```html
 <div class="ci-before-after-container" role="group" aria-label="Image comparison">
-  <div class="ci-before-after-viewport">
-    <div class="ci-before-after-wrapper">
-      <img class="ci-before-after-image ci-before-after-before" src="before.jpg" alt="Before" />
-      <div class="ci-before-after-clip">
-        <img class="ci-before-after-image ci-before-after-after" src="after.jpg" alt="After" />
+  <div class="ci-before-after-frame">
+    <div class="ci-before-after-viewport">
+      <div class="ci-before-after-wrapper">
+        <img class="ci-before-after-image ci-before-after-before" src="before.jpg" alt="Before" />
+        <div class="ci-before-after-clip">
+          <img class="ci-before-after-image ci-before-after-after" src="after.jpg" alt="After" />
+        </div>
       </div>
     </div>
   </div>
@@ -610,11 +612,13 @@ Zoom and pan use CSS transforms on the viewport element, identical to the hotspo
 
 ```
 <div class="ci-before-after-container">          <- outer (overflow: hidden)
-  <div class="ci-before-after-viewport">         <- receives transform: translate() scale()
-    <div class="ci-before-after-wrapper">
-      <img class="ci-before-after-before" />      <- base layer
-      <div class="ci-before-after-clip">           <- clip-path applied here
-        <img class="ci-before-after-after" />
+  <div class="ci-before-after-frame">            <- the photo's box (overflow: hidden)
+    <div class="ci-before-after-viewport">       <- receives transform: translate() scale()
+      <div class="ci-before-after-wrapper">
+        <img class="ci-before-after-before" />    <- base layer
+        <div class="ci-before-after-clip">         <- clip-path applied here
+          <img class="ci-before-after-after" />
+        </div>
       </div>
     </div>
   </div>
@@ -658,7 +662,7 @@ While a zoom transition runs, the clip-path boundary is recomputed every animati
 - **Pan boundaries:** The images cannot be panned beyond their edges
 - **Smooth transitions:** Zoom level changes animate with `transition: transform 300ms ease`
 - **Resize:** When the photo area resizes while zoomed (e.g. entering/exiting fullscreen), the pan offset is scaled by the size ratio and re-clamped, so the same part of the image stays in view. A hidden slider (`display: none`, size 0) keeps its zoom and pan for when it is shown again
-- **Zoom works in the photo's own box:** in fullscreen the viewport is sized to the photo (`width: min(100%, 100vh × ratio)`, where `--ci-before-after-ratio` is the photo's natural width / height, set on the viewport once it loads) and centred, so it can be narrower or shorter than the container (portrait photos on a landscape screen, wide photos, portrait/mobile screens). Zoom centre (`+`/`-`), wheel/pinch/double-click focal points, pan limits and the clip edge are all computed against the viewport's untransformed box (its size and offset inside the container, measured with sub-pixel precision on resize only, in layout px even under a scaled ancestor such as a modal's opening animation), so zoom stays on the photo and never pans into the bars. The clip edge uses the same box with zoom disabled, so the divider and the clip edge match in both orientations
+- **Zoom works in the photo's own box:** in fullscreen the viewport is sized to the photo (`width: min(100%, 100vh × ratio)`, where `--ci-before-after-ratio` is the photo's natural width / height, set on the viewport once it loads) and centred, so it can be narrower or shorter than the container (portrait photos on a landscape screen, wide photos, portrait/mobile screens). Zoom centre (`+`/`-`), wheel/pinch/double-click focal points, pan limits and the clip edge are all computed against the viewport's untransformed box (its size and offset inside the container, measured with sub-pixel precision on resize only, in layout px even under a scaled ancestor such as a modal's opening animation), so zoom stays on the photo and never pans into the bars. The frame around the viewport clips the zoomed photo to its box, so it never spills into the bars either (a photo point visible in fullscreen is then also inside the slider outside fullscreen). The clip edge uses the same box with zoom disabled, so the divider and the clip edge match in both orientations
 
 ### 6.4 Interaction Priority During Zoom
 
@@ -1427,6 +1431,7 @@ All CSS classes use the `ci-before-after` prefix.
 | `.ci-before-after-container--dragging` | Outer wrapper | Applied while user is dragging the handle |
 | `.ci-before-after-container--hover-mode` | Outer wrapper | Applied when `mode: 'hover'` |
 | `.ci-before-after-container--click-mode` | Outer wrapper | Applied when `mode: 'click'` |
+| `.ci-before-after-frame` | Photo box | Clips the zoomed viewport to the photo; in fullscreen sized to the photo and centred |
 | `.ci-before-after-viewport` | Inner wrapper | Receives zoom/pan transforms |
 | `.ci-before-after-wrapper` | Image wrapper | Contains both images; `position: relative` |
 | `.ci-before-after-image` | `<img>` | Shared image class; `position: absolute; width: 100%; height: 100%; object-fit: cover` |

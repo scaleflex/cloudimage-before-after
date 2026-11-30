@@ -362,6 +362,11 @@ export class CIBeforeAfterCore implements CIBeforeAfterInstance {
 
     setContainerAria(container);
 
+    // Frame: the photo's box, clips the zoomed viewport to it. In fullscreen the
+    // photo is letterboxed; without the frame a zoomed photo would spill into the
+    // bars, showing points that are off-screen outside fullscreen
+    const frame = createElement('div', 'ci-before-after-frame');
+
     // Viewport (receives zoom/pan transforms)
     const viewport = createElement('div', 'ci-before-after-viewport');
     // QUAL-07: Only set will-change when zoom is enabled
@@ -394,7 +399,8 @@ export class CIBeforeAfterCore implements CIBeforeAfterInstance {
     clip.appendChild(afterImage);
     wrapper.append(beforeImage, clip);
     viewport.appendChild(wrapper);
-    container.appendChild(viewport);
+    frame.appendChild(viewport);
+    container.appendChild(frame);
 
     // Handle (outside viewport for fixed positioning during zoom)
     const handle = createHandle(this.config.handleStyle, this.config.orientation, this.state.position);
@@ -706,8 +712,9 @@ export class CIBeforeAfterCore implements CIBeforeAfterInstance {
     if (naturalWidth && naturalHeight) {
       this.elements.wrapper.style.aspectRatio = `${naturalWidth} / ${naturalHeight}`;
       // Fullscreen sizes the viewport to the photo (no bars inside the image), see index.css
-      this.elements.viewport.style.setProperty('--ci-before-after-ratio', String(naturalWidth / naturalHeight));
-      this.elements.viewport.classList.add('ci-before-after-viewport--has-ratio');
+      const frame = this.elements.viewport.parentElement as HTMLElement;
+      frame.style.setProperty('--ci-before-after-ratio', String(naturalWidth / naturalHeight));
+      frame.classList.add('ci-before-after-frame--has-ratio');
     }
 
     this.elements.container.classList.remove('ci-before-after-loading');

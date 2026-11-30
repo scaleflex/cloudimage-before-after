@@ -268,11 +268,19 @@ describe('zoom inside a letterboxed (fullscreen) viewport', () => {
     instance.destroy();
   });
 
+  it('wraps the viewport in a frame that clips the zoomed photo to its box', () => {
+    const instance = new CIBeforeAfterCore(container, { beforeSrc: '/b.jpg', afterSrc: '/a.jpg', zoom: true });
+    const vp = container.querySelector('.ci-before-after-viewport') as HTMLElement;
+    expect(vp.parentElement?.classList.contains('ci-before-after-frame')).toBe(true);
+    expect(vp.parentElement?.parentElement).toBe(container);
+    instance.destroy();
+  });
+
   it('gives the viewport the photo ratio, so fullscreen can size it to the photo', async () => {
     const instance = new CIBeforeAfterCore(container, { beforeSrc: '/b.jpg', afterSrc: '/a.jpg', lazyLoad: false });
     await new Promise((r) => setTimeout(r, 10)); // images "load" (tests/setup.ts: 800×600)
-    const vp = container.querySelector('.ci-before-after-viewport') as HTMLElement;
-    expect(vp.style.getPropertyValue('--ci-before-after-ratio')).toBe(String(800 / 600));
+    const frame = container.querySelector('.ci-before-after-frame') as HTMLElement;
+    expect(frame.style.getPropertyValue('--ci-before-after-ratio')).toBe(String(800 / 600));
     instance.destroy();
   });
 });

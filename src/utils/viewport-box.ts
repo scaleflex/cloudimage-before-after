@@ -71,11 +71,18 @@ export function measureViewportBox(
   }
   // No rects (e.g. no layout engine): fall back to the rounded offset* values
   if (viewport.offsetWidth > 0 && viewport.offsetHeight > 0) {
+    // Sum along the offsetParent chain (the frame around the viewport is positioned)
+    let x = 0;
+    let y = 0;
+    for (let node: HTMLElement | null = viewport; node && node !== container; node = node.offsetParent as HTMLElement | null) {
+      x += node.offsetLeft;
+      y += node.offsetTop;
+    }
     return {
       width: viewport.offsetWidth,
       height: viewport.offsetHeight,
-      x: viewport.offsetLeft,
-      y: viewport.offsetTop,
+      x,
+      y,
       containerWidth,
       containerHeight,
     };

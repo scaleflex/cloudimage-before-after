@@ -17,6 +17,7 @@
 - Clicks in the gaps between the zoom buttons no longer reach the photo (no slide, zoom toggle or pan)
 - `mode: 'click'`: releasing a pan no longer moves the divider to the release point
 - Fullscreen: a custom `aspectRatio` or host padding no longer puts bars inside the photo
+- Fullscreen + zoom: the zoomed photo is clipped to its own box (new `.ci-before-after-frame` element around the viewport) instead of spilling into the black bars, so the divider no longer ends up on a photo point that is off-screen after exiting
 
 ### Features
 

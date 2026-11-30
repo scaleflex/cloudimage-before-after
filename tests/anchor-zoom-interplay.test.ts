@@ -180,9 +180,9 @@ describe('fullscreen anchor with update() and zoom', () => {
 
   it('the fullscreen photo ratio class is set only once the ratio is known', async () => {
     const instance = create();
-    const vp = host.querySelector('.ci-before-after-viewport') as HTMLElement;
+    const frame = host.querySelector('.ci-before-after-frame') as HTMLElement;
     await tick();
-    expect(vp.classList.contains('ci-before-after-viewport--has-ratio')).toBe(true);
+    expect(frame.classList.contains('ci-before-after-frame--has-ratio')).toBe(true);
     instance.destroy();
   });
 });
